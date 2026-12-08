@@ -2165,9 +2165,7 @@ fn the_block_layout_snapshot() {
         message: Message::Tool {
             result: ToolResult {
                 call_id: "c1".into(),
-                content: vec![ContentPart::text(
-                    "$ make test\nexit code: 2\n--- stdout ---\nboom",
-                )],
+                content: vec![ContentPart::text("exit code: 2\n--- stdout ---\nboom")],
                 structured: Some(serde_json::json!({"command": "make test", "exit_code": 2})),
                 is_error: true,
                 error_code: None,
@@ -2211,7 +2209,6 @@ fn the_block_layout_snapshot() {
         "".to_string(), // the gap
         // The failed shell block (ADR 0028): one head line, `│ ` body rows.
         "◻ shell $ make test · exit 2 ×".to_string(),
-        "│ $ make test".to_string(), // the tool's own text leads with the command
         "│ exit code: 2".to_string(),
         "│ --- stdout ---".to_string(),
         "│ boom".to_string(),
@@ -2693,7 +2690,7 @@ fn a_shell_body_marks_stderr_with_the_warning_role() {
             result: ToolResult {
                 call_id: "c1".into(),
                 content: vec![ContentPart::text(
-                    "$ run\nexit code: 1\n--- stdout ---\nhello\n--- stderr ---\nBOOM",
+                    "exit code: 1\n--- stdout ---\nhello\n--- stderr ---\nBOOM",
                 )],
                 structured: Some(serde_json::json!({"command": "run", "exit_code": 1})),
                 is_error: false,

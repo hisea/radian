@@ -1730,8 +1730,10 @@ fn report(
     let exit_code = outcome.status.and_then(|s| s.code());
     let signal = exit_code.is_none().then(|| status_signal(outcome.status));
 
+    // The text does not repeat the command: the model has it in the call's arguments, and a
+    // repeated command (a heredoc most of all) stays in the transcript for every later request.
+    // A human surface takes it from `structured.command` or from the call.
     let mut text = String::new();
-    text.push_str(&format!("$ {command}\n"));
     // Slice 1 of `sandbox-auto-allow-shell`: when the command failed because of the
     // sandbox, the result carries the fixed marker, classified in the sandbox layer
     // (`radian_sandbox::classify_denial`); an ordinary command failure carries none.

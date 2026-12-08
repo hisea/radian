@@ -2356,3 +2356,25 @@ async fn the_shell_definition_stays_small() {
         );
     }
 }
+
+/// The result text starts at `exit code:` and does not repeat the command. The model has the
+/// command in the call's arguments; a repeated one stays in the transcript for every later
+/// request. The command is still in the structured result for a human surface.
+#[tokio::test]
+async fn the_result_text_does_not_repeat_the_command() {
+    let dir = TempDir::new("shell-no-echo");
+    let root = dir.file("ws");
+    std::fs::create_dir_all(&root).unwrap();
+    let tools = transparent_tools(&root);
+    let command = "printf '%s\\n' OUTPUT-LINE # MARKER-ONLY-IN-THE-COMMAND";
+
+    let output = call(&tools, "shell", json!({"command": command}))
+        .await
+        .unwrap();
+
+    let text = output_text(&output);
+    assert!(text.starts_with("exit code: 0\n--- stdout ---\n"), "{text}");
+    assert!(text.contains("OUTPUT-LINE"), "{text}");
+    assert!(!text.contains("MARKER-ONLY-IN-THE-COMMAND"), "{text}");
+    assert_eq!(structured(&output)["command"], json!(command));
+}
