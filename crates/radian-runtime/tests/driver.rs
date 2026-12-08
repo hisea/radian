@@ -291,6 +291,128 @@ async fn a_turn_timeout_ends_the_turn_as_deadline_exceeded() {
     assert_eq!(finished.2["reason"], "deadline_exceeded");
 }
 
+// ---------- the time-limit notices ----------
+
+/// The `[time limit]` notices the model saw in request `n`, in order.
+fn time_notices_in(model: &ScriptedModel, n: usize) -> Vec<String> {
+    model.requests()[n]
+        .messages
+        .iter()
+        .map(|message| message.text())
+        .filter(|text| text.starts_with("[time limit]"))
+        .collect()
+}
+
+/// A turn with a time limit tells the model how much time is left when half of the limit is
+/// used, and again at 80%. Each notice is an appended `System` message at a step boundary.
+#[tokio::test(start_paused = true)]
+async fn a_turn_with_a_time_limit_tells_the_model_the_time_that_is_left() {
+    let model = ScriptedModel::new([
+        calls(vec![call("c1", "echo", json!({}))]),
+        calls(vec![call("c2", "echo", json!({}))]),
+        calls(vec![call("c3", "echo", json!({}))]),
+        calls(vec![call("c4", "echo", json!({}))]),
+        text("done"),
+    ]);
+    // Paused time: each slow call moves the clock by exactly its delay.
+    model.slow_at(0, 20_000); // 20 s of 100 s: no mark
+    model.slow_at(1, 40_000); // 60 s: past the 50% mark
+    model.slow_at(2, 10_000); // 70 s: no new mark, so no second notice
+    model.slow_at(3, 15_000); // 85 s: past the 80% mark
+    let tools = MemTools::new();
+    let (mut driver, env) = open_env("time-notices", model, tools).await;
+    driver.set_turn_timeout(Some(std::time::Duration::from_secs(100)));
+    let handle = tokio::spawn(async move {
+        let _ = driver.run().await;
+    });
+
+    env.inbox.followup("go", InputSource::User).await.unwrap();
+    env.recorder.wait_finished().await;
+    handle.abort();
+    let _ = handle.await;
+
+    assert_eq!(env.model.requests().len(), 5);
+    assert!(
+        time_notices_in(&env.model, 1).is_empty(),
+        "20% used: no notice"
+    );
+    let half = radian_runtime::time_notice_text(
+        std::time::Duration::from_secs(60),
+        std::time::Duration::from_secs(100),
+    );
+    assert!(
+        half.contains("60 s of the 100 s") && half.contains("40 s remain"),
+        "{half}"
+    );
+    assert_eq!(time_notices_in(&env.model, 2), vec![half.clone()]);
+    assert_eq!(
+        time_notices_in(&env.model, 3),
+        vec![half.clone()],
+        "a mark is told once"
+    );
+    let late = radian_runtime::time_notice_text(
+        std::time::Duration::from_secs(85),
+        std::time::Duration::from_secs(100),
+    );
+    assert_eq!(time_notices_in(&env.model, 4), vec![half, late]);
+
+    // Each notice went through the inbox, so it is in the journal with its source.
+    let enqueued: Vec<_> = common::events(&env.path)
+        .into_iter()
+        .filter(|(name, _, data)| {
+            name == "InboxEnqueued" && data.to_string().contains("[time limit]")
+        })
+        .collect();
+    assert_eq!(enqueued.len(), 2, "{enqueued:?}");
+    assert!(
+        enqueued
+            .iter()
+            .all(|(_, _, data)| data.to_string().contains("\"system\"")),
+        "{enqueued:?}"
+    );
+}
+
+/// One step that passes both marks sends one notice, with the time at that step.
+#[tokio::test(start_paused = true)]
+async fn a_step_that_passes_both_marks_sends_one_notice() {
+    let model = ScriptedModel::new([calls(vec![call("c1", "echo", json!({}))]), text("done")]);
+    model.slow_at(0, 90_000);
+    let tools = MemTools::new();
+    let (mut driver, env) = open_env("time-notices-once", model, tools).await;
+    driver.set_turn_timeout(Some(std::time::Duration::from_secs(100)));
+    let handle = tokio::spawn(async move {
+        let _ = driver.run().await;
+    });
+
+    env.inbox.followup("go", InputSource::User).await.unwrap();
+    env.recorder.wait_finished().await;
+    handle.abort();
+    let _ = handle.await;
+
+    let notices = time_notices_in(&env.model, 1);
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert!(notices[0].contains("90 s of the 100 s"), "{notices:?}");
+}
+
+/// A turn with no time limit gets no notice, however long it runs.
+#[tokio::test(start_paused = true)]
+async fn a_turn_with_no_time_limit_gets_no_notice() {
+    let model = ScriptedModel::new([calls(vec![call("c1", "echo", json!({}))]), text("done")]);
+    model.slow_at(0, 3_600_000);
+    let tools = MemTools::new();
+    let (mut driver, env) = open_env("time-notices-none", model, tools).await;
+    let handle = tokio::spawn(async move {
+        let _ = driver.run().await;
+    });
+
+    env.inbox.followup("go", InputSource::User).await.unwrap();
+    env.recorder.wait_finished().await;
+    handle.abort();
+    let _ = handle.await;
+
+    assert!(time_notices_in(&env.model, 1).is_empty());
+}
+
 // ---------- 10. the public API never exposes `ActiveRun` ----------
 
 /// Structural guarantee, not a runtime assertion: `ActiveRun` appears in no public

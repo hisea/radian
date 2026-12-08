@@ -525,9 +525,11 @@ impl<M: Model, P: ToolProvider, H: Hooks> Driver<M, P, H> {
         options.context_budget = self.turn_budget;
         // ADR 0018: the same switch moves the compaction call's wire settings.
         options.compaction_settings = self.turn_compaction_settings.clone();
+        let turn_began = tokio::time::Instant::now();
         if let Some(timeout) = self.turn_timeout {
-            options.deadline = Some(tokio::time::Instant::now() + timeout);
+            options.deadline = Some(turn_began + timeout);
         }
+        let mut time_notices = TimeNotices::new(self.turn_timeout);
         let claimed_event = RuntimeEvent::InputClaimed {
             message_ids: vec![entry.id.clone()],
             turn_id: turn_id.clone(),
@@ -605,6 +607,19 @@ impl<M: Model, P: ToolProvider, H: Hooks> Driver<M, P, H> {
             admit_seen(&journal, &claimed, &mut admitted, &tap, &runtime_events).await?;
             match result {
                 Ok(Step::Continue) => {
+                    // The time-limit notice (ADR 0036: a mid-session fact is an appended
+                    // `System` message, never a prompt edit). It goes through the inbox like
+                    // every other input, so it is journaled, and the drain below takes it in
+                    // the same step boundary: it cannot be left for a later turn. A notice
+                    // that the inbox refuses (it is full) is tried again at the next step.
+                    if let Some((passed, text)) = time_notices.due(turn_began.elapsed())
+                        && inbox
+                            .inject(text, radian_core::InputSource::System)
+                            .await
+                            .is_ok()
+                    {
+                        time_notices.mark_sent(passed);
+                    }
                     drain_steering(
                         &inbox,
                         &journal,
@@ -780,6 +795,57 @@ impl<M: Model, P: ToolProvider, H: Hooks> Driver<M, P, H> {
             }
         }
     }
+}
+
+/// The share of a turn's time limit, in percent, at which the model is told how much time is
+/// left. One notice per mark; a step that passes two marks at once sends the later one only.
+pub const TIME_NOTICE_PERCENTS: [u32; 2] = [50, 80];
+
+/// The time-limit notices of one turn (`--turn-timeout-secs`): which marks of
+/// [`TIME_NOTICE_PERCENTS`] have had their notice. A turn with no limit sends none.
+struct TimeNotices {
+    limit: Option<std::time::Duration>,
+    sent: usize,
+}
+
+impl TimeNotices {
+    fn new(limit: Option<std::time::Duration>) -> Self {
+        Self { limit, sent: 0 }
+    }
+
+    /// The notice that is due at `elapsed`, with the number of marks it covers, or `None`
+    /// when no new mark is passed. The caller calls [`TimeNotices::mark_sent`] when the notice
+    /// is in the inbox.
+    fn due(&self, elapsed: std::time::Duration) -> Option<(usize, String)> {
+        let limit = self.limit?;
+        let passed = TIME_NOTICE_PERCENTS
+            .iter()
+            .filter(|percent| {
+                elapsed.as_millis() * 100 >= limit.as_millis() * u128::from(**percent)
+            })
+            .count();
+        if passed <= self.sent {
+            return None;
+        }
+        Some((passed, time_notice_text(elapsed, limit)))
+    }
+
+    fn mark_sent(&mut self, passed: usize) {
+        self.sent = passed;
+    }
+}
+
+/// The text of a time-limit notice. Whole seconds: the used time is rounded down and the
+/// remaining time is the rest, so the two always add up to the limit.
+pub fn time_notice_text(elapsed: std::time::Duration, limit: std::time::Duration) -> String {
+    let limit_secs = limit.as_secs();
+    let used = elapsed.as_secs().min(limit_secs);
+    let left = limit_secs - used;
+    format!(
+        "[time limit] {used} s of the {limit_secs} s time limit for this turn are used. \
+         {left} s remain. When the limit is reached, the turn is stopped. Finish the result \
+         that the task needs first. When it is done, stop."
+    )
 }
 
 /// Claims every waiting `next_step` input, records the claim, and hands it to the core's

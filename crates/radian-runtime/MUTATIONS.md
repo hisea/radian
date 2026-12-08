@@ -242,3 +242,5 @@ close cannot open a turn the teardown would drop. The mutation was applied in pl
 | TK0323-M1 | `claim_next_turn` no longer checks the closed flag | ✅ 1 failed (rc=100) | `inbox::tests::a_closed_inbox_never_claims_a_turn` (a waiting entry was claimed after the close) |
 
 1/1 caught.
+| turn-time-notices-M1 | a turn with a time limit tells the model the time left at 50% and 80%: `TimeNotices::due` returns `None` once any mark is passed | ✅ 2 failed | `radian-runtime::driver::a_turn_with_a_time_limit_tells_the_model_the_time_that_is_left`, `a_step_that_passes_both_marks_sends_one_notice` (no `[time limit]` message in the next request) |
+| turn-time-notices-M2 | a mark is told once: the driver never calls `mark_sent` after the inject | ✅ 1 failed | `radian-runtime::driver::a_turn_with_a_time_limit_tells_the_model_the_time_that_is_left` (the request after the 70 s step holds a second notice) |
