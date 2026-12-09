@@ -107,7 +107,7 @@ fn schema_with(job: bool) -> serde_json::Value {
         "properties": {
             "command": {
                 "type": "string",
-                "description": "Command to run. The tool passes it to `/bin/sh -c`."
+                "description": format!("Command to run. The tool passes it to `{} -c`.", shell_program())
             },
             "timeout_secs": {
                 "type": "integer",
@@ -205,7 +205,10 @@ fn join_or(items: &[&str]) -> String {
 /// The `shell` description for the mounted tools. The full set reproduces today's text byte
 /// for byte (ADR 0037 pins its size); a reduced set drops the advice about absent tools.
 fn description(confinement: &str, presence: ToolPresence) -> String {
-    let mut out = format!("Run a shell command with `/bin/sh -c`. {confinement}");
+    let mut out = format!(
+        "Run a shell command with `{} -c`. {confinement}",
+        shell_program()
+    );
     if presence.read {
         out.push_str(" Use `read` to read and list files.");
     }
@@ -541,7 +544,29 @@ fn clamp_output(requested: Option<usize>, limits: &Limits) -> (usize, bool) {
     }
 }
 
-/// The sandboxed `/bin/sh -c` command for `command`, with the cwd set and (for a transparent
+/// The shell that runs a command when `/bin/bash` is not a file.
+const FALLBACK_SHELL: &str = "/bin/sh";
+/// The shell that runs a command when it is a file.
+const PREFERRED_SHELL: &str = "/bin/bash";
+
+/// The program that runs every `shell` command, background job and `!` command (ADR 0037
+/// decision 11): `/bin/bash` when that file exists, `/bin/sh` otherwise. The file is looked
+/// for once per process, so one session never changes shell.
+pub fn shell_program() -> &'static str {
+    static PROGRAM: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+    PROGRAM.get_or_init(|| pick_shell(|path| Path::new(path).is_file()))
+}
+
+/// [`shell_program`]'s choice, with the file check passed in.
+fn pick_shell(is_file: impl Fn(&str) -> bool) -> &'static str {
+    if is_file(PREFERRED_SHELL) {
+        PREFERRED_SHELL
+    } else {
+        FALLBACK_SHELL
+    }
+}
+
+/// The sandboxed shell command (`<shell> -c`, [`shell_program`]) for `command`, with the cwd set and (for a transparent
 /// backend) the environment filtered to the policy whitelist. Shared by the foreground
 /// executor and background jobs (ADR 0037): a job runs under exactly the same sandbox and
 /// environment rules as a foreground command.
@@ -557,7 +582,7 @@ pub(crate) fn sandboxed_command(
     harden_git: bool,
 ) -> Result<SandboxCommand, ToolFailure> {
     let mut process = sandbox
-        .command_str("/bin/sh", &["-c", command])
+        .command_str(shell_program(), &["-c", command])
         .map_err(|e| {
             fail(
                 "sandbox_unavailable",
@@ -600,7 +625,7 @@ fn unsandboxed_command(
     command: &str,
     harden_git: bool,
 ) -> Result<Command, ToolFailure> {
-    let mut process = Command::new("/bin/sh");
+    let mut process = Command::new(shell_program());
     process.arg("-c").arg(command);
     process.current_dir(cwd);
     process.env_clear();
@@ -1886,6 +1911,15 @@ fn status_signal(_status: Option<ExitStatus>) -> Option<i32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// ADR 0037 decision 11: bash when `/bin/bash` is a file, `sh` otherwise.
+    #[test]
+    fn the_shell_is_bash_when_it_is_a_file_and_sh_otherwise() {
+        assert_eq!(pick_shell(|path| path == "/bin/bash"), "/bin/bash");
+        assert_eq!(pick_shell(|_| false), "/bin/sh");
+        // `/bin/sh` existing does not make it the choice while bash exists.
+        assert_eq!(pick_shell(|_| true), "/bin/bash");
+    }
 
     /// A reader that yields `total` identical bytes without allocating them.
     struct Repeating {

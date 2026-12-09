@@ -2345,3 +2345,13 @@ parse and warn once, never refuse. The mutation was applied to `src/config/mod.r
 | T-0010-M1 | `parse_control` no longer pushes `control` onto `skipped`, so the retired table is silently ignored with no warning | ✅ 1 failed (rc=101) | `config_fixtures::an_old_control_table_is_a_retired_key` |
 
 1/1 caught.
+
+## shell-bash: the `shell:` session fact names the tool's shell (ADR 0037 decision 11)
+
+The mutation was applied by hand to `src/prompt.rs` (`shell`) and restored afterwards.
+
+| # | Mutation | Result | Test that caught it |
+|---|---|---|---|
+| shell-bash-M1 | `shell()` returns a fixed `zsh` instead of `radian_coding::shell_program()` | ✅ 1 failed (rc=101) | `prompt::tests::the_session_layer_is_last_and_carries_the_facts` |
+
+1/1 caught.

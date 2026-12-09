@@ -234,6 +234,44 @@ async fn sh(tools: &CodingTools, script: &str) -> (bool, String) {
     (exit == json!(0), output_text(&output))
 }
 
+/// ADR 0037 decision 11: where `/bin/bash` is a file the command runs in bash, so a bash
+/// construct works; elsewhere the command runs in `/bin/sh`. The tool says which.
+#[tokio::test]
+async fn a_command_runs_in_the_shell_the_description_names() {
+    let dir = TempDir::new("shell-program");
+    let root = dir.file("ws");
+    std::fs::create_dir_all(&root).unwrap();
+    let tools = transparent_tools(&root);
+    let program = radian_coding::shell_program();
+    let session = tools.open_session().await.expect("open session");
+    let shell = spec_named(session.tool_specs(), "shell");
+    assert!(
+        shell
+            .description
+            .starts_with(&format!("Run a shell command with `{program} -c`.")),
+        "{}",
+        shell.description
+    );
+    assert_eq!(
+        shell.input_schema["properties"]["command"]["description"].as_str(),
+        Some(format!("Command to run. The tool passes it to `{program} -c`.").as_str())
+    );
+    // `$0` is the program the command was started with, on every shell.
+    let (ok, text) = sh(&tools, "echo \"shell=$0\"").await;
+    assert!(ok && text.contains(&format!("shell={program}")), "{text}");
+    if std::path::Path::new("/bin/bash").is_file() {
+        assert_eq!(program, "/bin/bash");
+        // `[[ ]]`, an array and the `time` keyword are bash, not POSIX `sh` (dash has none).
+        let (ok, text) = sh(&tools, "a=(x y); [[ ${a[1]} == y ]] && time true").await;
+        assert!(ok, "{text}");
+        assert!(text.contains("real"), "{text}");
+    } else {
+        assert_eq!(program, "/bin/sh");
+        let (ok, text) = sh(&tools, "echo plain").await;
+        assert!(ok && text.contains("plain"), "{text}");
+    }
+}
+
 #[tokio::test]
 async fn workspace_write_confines_the_shell() {
     let dir = TempDir::new("shell-confine");
@@ -1243,7 +1281,8 @@ async fn the_full_set_keeps_the_shell_description_byte_for_byte() {
     );
     assert_eq!(
         shell.description,
-        "Run a shell command with `/bin/sh -c`. The command runs with no sandbox (`full`). \
+        format!(
+            "Run a shell command with `{} -c`. The command runs with no sandbox (`full`). \
          It can read and write all files that you can. The network is on. This is the \
          built-in default. Use `read` to read and list files. Use `grep` and `glob` to \
          search files. Do not use `cat`, `sed`, `ls`, or `find` through `shell`. `grep` and \
@@ -1251,6 +1290,8 @@ async fn the_full_set_keeps_the_shell_description_byte_for_byte() {
          alone. A timeout or a cancellation kills the whole process group. A foreground \
          command never moves to the background on its own: background happens only with an \
          explicit `background: true`.",
+            radian_coding::shell_program()
+        ),
         "the full set's shell description must stay byte-identical"
     );
     assert_eq!(

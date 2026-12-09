@@ -1081,3 +1081,15 @@ arc workspace sandbox. M2 and M3 ran with
 | TK0280-M2 | `O_NOFOLLOW` dropped on the memory root's last component (`safe_fs::open_file`'s leaf flags) | ✅ 1 failed (rc=100) | `radian-coding::memory_roots::a_symlink_in_a_memory_scope_is_refused_for_read_and_write` (the read follows the link instead of refusing) |
 | TK0280-M3 | `projects.jsonl` admitted: `DenySet::denies` returns `None` for a file named `projects.jsonl`, so the full-tier free path reads the registry | ✅ 1 failed (rc=100) | `radian-coding::memory_roots::credentials_and_the_registry_under_memory_are_denied_in_the_full_tier` (the second half: `read` of `projects.jsonl` succeeds) |
 | TK0280-M4 | `DenySet::allowing` re-resolves each root's stored canonical with `std::fs::canonicalize` instead of using it as opened, so a scope replaced by a link to the memory directory becomes the whole directory's exception | ✅ 1 failed (rc=100) | `deny::tests::a_scope_replaced_after_setup_does_not_except_the_memory_directory` (the swap excepted `memory/`, so `projects.jsonl` was read); `deny::tests::an_unavailable_scope_is_not_an_exception` and `memory_roots::an_unavailable_scope_is_not_a_root_and_does_not_except_the_memory_directory` cover the missing-scope half, which this mutation cannot widen because a scope that never opened is absent from `roots` |
+
+## shell-bash: bash runs a command when it is a file (ADR 0037 decision 11)
+
+Each mutation was applied by hand to `src/shell.rs`, the named test run with
+`cargo test -p radian-coding`, and the line restored afterwards.
+
+| # | Mutation | Result | Test that caught it |
+|---|---|---|---|
+| shell-bash-M1 | `sandboxed_command` starts `/bin/sh` instead of `shell_program()` | ✅ 1 failed (rc=101) | `shell::a_command_runs_in_the_shell_the_description_names` (`$0` is `/bin/sh` while the description names `/bin/bash`) |
+| shell-bash-M2 | `pick_shell` never takes the preferred shell (`&& false` on the file check) | ✅ 1 failed (rc=101) | `shell::tests::the_shell_is_bash_when_it_is_a_file_and_sh_otherwise` |
+
+2/2 caught.

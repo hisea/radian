@@ -222,9 +222,10 @@ fn utc_date() -> String {
     format!("{y:04}-{m:02}-{d:02}")
 }
 
-/// `$SHELL`, or `sh`.
-fn shell() -> String {
-    std::env::var("SHELL").unwrap_or_else(|_| "sh".to_owned())
+/// The program the `shell` tool runs a command with (ADR 0037 decision 11), so the fact
+/// and the tool agree. The user's login shell (`$SHELL`) runs nothing here and is not read.
+fn shell() -> &'static str {
+    radian_coding::shell_program()
 }
 
 /// The git branch and whether the working tree has changes, when `cwd` is in a repository.
@@ -470,6 +471,8 @@ mod tests {
         assert!(text.contains("model: m-1"));
         assert!(text.contains("os: "));
         assert!(text.contains("date: "));
+        // The fact names the program the `shell` tool runs, not the user's login shell.
+        assert!(text.contains(&format!("shell: {}\n", radian_coding::shell_program())));
         // The date has no time component.
         let date = text
             .lines()

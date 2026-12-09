@@ -118,8 +118,12 @@ the block draws dimmer so the exclusion reads. A second `!` while one runs
 is refused, and `esc` cancels the running command.
 
 Every command the `shell` tool runs, foreground or background, and every `!`
-or `!!` command, runs as `/bin/sh -c` in its own session, with an empty
-stdin and its output captured.
+or `!!` command, runs as `/bin/bash -c` in its own session, with an empty
+stdin and its output captured. On a machine with no `/bin/bash` file the
+command runs as `/bin/sh -c`. The model reads the program in use in the
+`shell` tool's description and in the `shell:` session fact. No setting
+changes it, and the `SHELL` environment variable is not read. A hook command
+is different: it always runs as `/bin/sh -c` ([hooks](hooks.md)).
 That has three consequences:
 
 - It has no controlling terminal, so a program that needs one fails: an
