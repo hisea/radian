@@ -124,7 +124,8 @@ The answer is `{ "taken": true }` or `{ "taken": false }`:
   already running, the way a message typed in the full-screen interface during a turn does. It is
   streamed as a `user_message_chunk` update and a `session/load` replays it. The running
   `session/prompt` still gets one answer, for the whole turn. If the turn ended before the message
-  was taken in, the message opens the next turn instead.
+  was taken in, the message opens the next turn instead, and a `session/prompt` sent meanwhile is
+  refused because a turn is running.
 - `taken: false`: no turn is running. Nothing is enqueued or journaled; send an ordinary
   `session/prompt`.
 

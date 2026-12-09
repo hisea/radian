@@ -932,5 +932,6 @@ Each mutation made by hand, `cargo nextest run -p radian-exec --test acp`, resto
 | T-0023-M3 | the idle check is dropped, so a steer with no turn running is enqueued and answered `taken: true` | `a_steer_with_no_turn_running_is_not_taken_and_journals_nothing` | ✅ failed |
 | T-0023-M4 | the sink does not stream the steered message as `user_message_chunk` | `a_steer_during_a_turn_reaches_the_model_after_the_tool_result` | ✅ failed |
 | T-0023-M5 | the steer id is not checked against the session id | `a_steer_for_an_unknown_session_is_an_error` | ✅ failed |
+| T-0023-M6 | the steer id is the per-process counter alone (`acp-steer-<n>`), so a loaded session repeats an earlier process's id | `a_loaded_session_gets_a_new_steer_id_not_one_already_in_its_transcript` | ✅ failed |
 
-5/5 caught, none equivalent.
+6/6 caught, none equivalent.

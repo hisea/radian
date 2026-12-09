@@ -689,10 +689,7 @@ async fn steer(state: &Arc<State>, params: Value) -> Result<bool, (i64, String)>
     }
     // The inbox keeps a caller-chosen id, so the event sink knows this message before the
     // transcript can append it.
-    let id = MessageId(format!(
-        "acp-steer-{}",
-        state.next_steer.fetch_add(1, Ordering::AcqRel)
-    ));
+    let id = steer_message_id(state.next_steer.fetch_add(1, Ordering::AcqRel));
     let mut message = radian_core::Message::user(text);
     if let radian_core::Message::User { meta, .. } = &mut message {
         meta.id = Some(id.clone());
@@ -709,6 +706,22 @@ async fn steer(state: &Arc<State>, params: Value) -> Result<bool, (i64, String)>
             ))
         }
     }
+}
+
+/// The id of a steered message. The transcript is the authority for "already admitted"
+/// (ADR 0011 L3-1), so an id must never repeat across processes: a loaded session's transcript
+/// can hold an earlier process's steer, and a counter that restarts at 1 would let recovery drop
+/// a new steer as already admitted. The process id and the wall clock make the prefix unique
+/// to this process; the counter orders the steers within it.
+fn steer_message_id(seq: i64) -> MessageId {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_nanos())
+        .unwrap_or(0);
+    MessageId(format!(
+        "acp-steer-{:x}-{nanos:x}-{seq}",
+        std::process::id()
+    ))
 }
 
 /// Runs one prompt turn and builds its `session/prompt` result.

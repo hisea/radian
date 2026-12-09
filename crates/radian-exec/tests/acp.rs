@@ -2254,6 +2254,97 @@ async fn a_steer_during_a_turn_reaches_the_model_after_the_tool_result() {
     assert_eq!(code, 0, "{stderr}");
 }
 
+/// Runs one prompt whose tool waits for approval, steers while it waits, approves, and returns
+/// when the prompt is answered.
+async fn steer_during_a_permission_wait(acp: &mut Acp, session: &str, steer_text: &str) {
+    let prompt = acp.send_prompt(session, "run it").await;
+    let mut seen = Vec::new();
+    let permission = loop {
+        let message = acp.read().await;
+        if message["method"] == "session/request_permission" {
+            break message;
+        }
+        seen.push(message);
+    };
+    acp.queued.extend(seen);
+    let steer = acp
+        .request(
+            "_radian/steer",
+            json!({
+                "sessionId": session,
+                "prompt": [{ "type": "text", "text": steer_text }],
+            }),
+        )
+        .await;
+    assert_eq!(steer["result"], json!({ "taken": true }), "{steer}");
+    acp.write(json!({
+        "jsonrpc": "2.0",
+        "id": permission["id"].clone(),
+        "result": { "outcome": { "outcome": "selected", "optionId": "allow_once" } },
+    }))
+    .await;
+    let run = acp.collect_prompt(prompt, session, Decision::None).await;
+    assert_eq!(run.result()["stopReason"], "end_turn", "{}", run.response);
+}
+
+/// ADR 0049 decision 12: the transcript decides what recovery treats as admitted (ADR 0011 L3),
+/// so a steer's message id is unique across processes. A second process that loads the session
+/// must not reuse the id of the first process's steer, which is already in the transcript.
+#[tokio::test]
+async fn a_loaded_session_gets_a_new_steer_id_not_one_already_in_its_transcript() {
+    let shell = |label: &str| {
+        tool_reply(
+            label,
+            "shell",
+            json!({
+                "command": "echo hi",
+                "outside_sandbox": true,
+                "outside_sandbox_reason": "the ACP steer id test",
+            }),
+        )
+    };
+    let server = MockServer::start(vec![
+        shell("call-1"),
+        text_reply("one"),
+        shell("call-2"),
+        text_reply("two"),
+    ])
+    .await;
+    let env = Env::fresh("steer-id");
+    let args = [
+        "--model",
+        "m",
+        "--base-url",
+        &server.base_url,
+        "--workspace",
+        env.workspace.to_str().unwrap(),
+        "--profile",
+        "workspace",
+    ];
+    let session = {
+        let mut acp = Acp::spawn(&args, &env);
+        acp.initialize().await;
+        let new = acp.new_session(&env.workspace).await;
+        let session = new["result"]["sessionId"].as_str().unwrap().to_owned();
+        steer_during_a_permission_wait(&mut acp, &session, "STEER-ONE").await;
+        let (code, stderr) = acp.finish().await;
+        assert_eq!(code, 0, "{stderr}");
+        session
+    };
+    let mut acp = Acp::spawn(&args, &env);
+    acp.initialize().await;
+    let (response, _) = acp.load_session(&session, &env.workspace).await;
+    assert!(response.get("error").is_none(), "{response}");
+    steer_during_a_permission_wait(&mut acp, &session, "STEER-TWO").await;
+    let (code, stderr) = acp.finish().await;
+    assert_eq!(code, 0, "{stderr}");
+
+    let events = journal(&env.sessions.join(format!("{session}.jsonl")));
+    let first = enqueued_id(&events, "STEER-ONE");
+    let second = enqueued_id(&events, "STEER-TWO");
+    assert_ne!(first, second, "a steer id repeated across processes");
+}
+
 /// ADR 0049 decision 12: with no turn running a steer is `taken: false`, writes nothing, and an
 /// ordinary prompt works after it.
 #[tokio::test]
