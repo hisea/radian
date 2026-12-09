@@ -249,7 +249,7 @@ async fn open_case(
             skills_extra_paths: Vec::new(),
             skills_builtin: true,
             skills_disabled: Vec::new(),
-            tools_allow: None,
+            tool_set: radian_host::ToolSet::All,
             skills_allow: None,
             subtree_files: true,
             hooks: Default::default(),

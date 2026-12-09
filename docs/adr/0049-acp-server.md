@@ -40,8 +40,9 @@ drift: `--model`, `--provider`, `--base-url`, `--config`, `--max-tokens`, `--thi
 `--allow-shell-command`, `--approval`, `--header`, `--session-id`, `--resume`,
 `--session-dir`, `--include-usage`, `--max-model-calls`, `--turn-timeout-secs`,
 `--context-window`, `--offline-catalog`, `--catalog-provider`, `--no-auto-compact`,
-`--trust`, `--no-trust`, and the hidden internal flags `--parent`, `--parent-seq`,
-`--tools`, `--deny-read` and `--tool-cancel-grace-ms`.
+`--trust`, `--no-trust`, `--tools`, and the hidden internal flags `--parent`,
+`--parent-seq`, `--deny-read` and `--tool-cancel-grace-ms`. One default differs: without
+`--tools`, `radian acp` mounts every built-in tool and `radian exec` the core set (ADR 0043 §4).
 
 The line-prompt and print-and-exit inputs are absent: `-p`/`--prompt`, `--image`,
 `--output`, `--yes`, `--list`, `--export`, `--search`, `--fork`, `--at`, `--format`,

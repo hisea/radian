@@ -138,6 +138,7 @@ pub(crate) async fn chat(setup: Setup, mut cli: Cli) -> Result<i32, SetupError> 
             extra_mcp: radian_host::McpLoad::default(),
             trust_interactive,
             trust_lines: Some(lines.clone()),
+            default_tools: radian_host::ToolSet::Core,
         },
     )
     .await?;

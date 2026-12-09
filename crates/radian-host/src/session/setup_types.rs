@@ -110,10 +110,10 @@ pub struct SessionSetup {
     pub skills_builtin: bool,
     /// `[skills] disabled`: built-in skill names to leave out.
     pub skills_disabled: Vec<String>,
-    /// The session's built-in tool allow-list. `None` mounts every built-in the host has;
-    /// `Some` mounts only the named ones ("not in the list is not mounted"). MCP tools are not
-    /// in this universe — [`SessionSetup::servers`] governs them.
-    pub tools_allow: Option<Vec<String>>,
+    /// Which built-in tools the session mounts (ADR 0043 §4). A tool outside the set is not
+    /// mounted at all. MCP tools are not in this universe — [`SessionSetup::servers`] governs
+    /// them.
+    pub tool_set: crate::ToolSet,
     /// The session's skill allow-list. `None` loads every discovered skill; `Some` keeps only
     /// the named ones in the catalog, and a name discovery did not find is reported at spawn,
     /// never a failure.

@@ -204,9 +204,12 @@ pub struct CommonArgs {
     #[arg(long, value_name = "SEQ", default_value_t = 0, hide = true)]
     parent_seq: u64,
 
-    /// Hidden: mount only these built-in tools, comma-separated. The `explore` subagent child
-    /// is started with `read,glob,grep`; a name not listed is not mounted at all.
-    #[arg(long = "tools", value_name = "NAME,...", hide = true)]
+    /// The built-in tools to mount: `all`, `core`, or names separated by commas (`read`,
+    /// `write`, `patch`, `glob`, `grep`, `shell`, `job`, `ask_user`, `skill`, `subagent`,
+    /// `goal`). A tool not named is not mounted at all. Default: `core` for `radian exec`
+    /// (`read`, `write`, `patch`, `shell`, `job`, `ask_user`, and `skill` when you have a
+    /// skill of your own), `all` for `radian acp`.
+    #[arg(long = "tools", value_name = "all|core|NAME,...")]
     tools: Option<String>,
 
     /// Hidden, test-only: the core's tool cancel grace for this process's turns, in
@@ -516,6 +519,36 @@ mod tests {
             .collect()
     }
 
+    /// ADR 0043 §4: `--tools` is in `--help`, and its text names every built-in tool and the
+    /// core set from the two lists the parser reads.
+    #[test]
+    fn the_tools_flag_help_names_the_catalog_and_the_core_set() {
+        let command = Cli::command();
+        let tools = command
+            .get_arguments()
+            .find(|arg| arg.get_long() == Some("tools"))
+            .expect("--tools exists");
+        assert!(!tools.is_hide_set(), "--tools is a documented flag");
+        let help = tools
+            .get_long_help()
+            .or_else(|| tools.get_help())
+            .expect("--tools has help")
+            .to_string();
+        let ticked = |names: &[&str]| {
+            names
+                .iter()
+                .map(|name| format!("`{name}`"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let flat = help.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(
+            flat.contains(&ticked(&radian_host::BUILT_IN_TOOLS)),
+            "{flat}"
+        );
+        assert!(flat.contains(&ticked(&radian_host::CORE_TOOLS)), "{flat}");
+    }
+
     /// `radian acp` accepts exactly `radian exec`'s conversation flags: the line-prompt and
     /// print-and-exit inputs are the only difference, and the hidden internal flags are
     /// accepted too. Mutation: drop a shared flag from `CommonArgs`, or add an exec-only flag
@@ -564,7 +597,6 @@ mod tests {
         );
         // The hidden internal flags a wrapper sets are accepted.
         for flag in [
-            "--tools",
             "--no-config-mcp",
             "--parent",
             "--parent-seq",

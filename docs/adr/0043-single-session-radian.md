@@ -42,11 +42,20 @@ The built-in tool **max catalog** is 11:
 
 **Each request carries only schemas the session really mounts**, never the whole catalog unconditionally. A tool's description names another tool only when that tool is mounted in the same request.
 
+**A session's tool set is chosen first, then each tool's own mount rule applies inside it.** The set is one of three: every built-in tool (`all`), the core set (`core`), or a list of names.
+
+- The full-screen `radian` and `radian acp` use `all`: a person is there, and the search, delegation and goal tools serve an interactive session.
+- `radian exec` uses `core`: `read`, `write`, `patch`, `shell`, `job` and `ask_user`, and also `skill` when discovery found a skill that is not built in (a user, extra-path or project skill). The caller of a headless run is a program that does its own delegation and continuation, and a model reaches search through `shell`; a tool schema the run never calls costs tokens in every request.
+- `--tools all|core|NAME,...` on `radian exec` and `radian acp` replaces the command's default. A name outside the catalog is a usage error that lists the catalog. The catalog and the core set are two lists in `radian-host` that the parser and the manual's drift test both read.
+- A tool outside the set is not mounted: its schema is not sent, a call to it is an unknown tool, and the `<runtime>` layer does not name it. The permission layer still denies the name beneath that.
+- `subagent` starts every child with an explicit `--tools`: `read,glob,grep` for `explore`, `all` for `general`. A child never inherits `radian exec`'s default.
+- The skills section of the system prompt (ADR 0025) tells the model to use the `skill` tool, so a session that does not mount `skill` gets no section.
+
 - Coding tools mount only with a workspace/tool provider. `shell` with `job` also need a sandbox. Foreground-truncation keeps (ADR 0037 decision 3a) also need caller-provided session-private output dirs. With none, `job` still mounts, only with no foreground entries.
-- No memory tool exists (ADR 0021). `ask_user` mounts only with an answerable human prompter. `skill` mounts only with discovered skills. `subagent` never mounts in child sessions (depth 1). `goal` always mounts (host level: no goal answers `no_active_goal`, ADR 0047).
+- No memory tool exists (ADR 0021). `ask_user` mounts only with an answerable human prompter. `skill` mounts only with discovered skills. `subagent` never mounts in child sessions (depth 1). `goal` mounts whenever the set holds it (host level: no goal answers `no_active_goal`, ADR 0047).
 - MCP tools are extra per-session-config mounted tools. MCP tool text results are capped at 64 KiB before entering the context. Over-cap parts drop. Ends gain one truncation-mark row naming source size. Truncation runs where the MCP provider maps server responses to tool results, journals record post-truncation results, replays agree. Under-cap results stay byte-identical. The cap takes no config key.
 
-Three concrete sets stay pinned by test: brand-new interactive TUI workspace sessions advertise 11. Brand-new headless `radian exec` with no workspace advertises only `skill`, `subagent`, `goal`.
+Four concrete sets stay pinned by test: brand-new interactive TUI workspace sessions advertise 11. A brand-new headless `radian exec` with a workspace and no skill of the user's advertises `read`, `write`, `patch`, `shell`, `job`. With no workspace it advertises no built-in tool, and with `--tools all` and no workspace it advertises only `skill`, `subagent`, `goal`.
 
 - Old names `list`, `git_status`, `job_output`, `job_list`, `job_kill`, `shell_output`, with `git_diff` stay directly deleted, never advertised, never dispatched. Old-name calls receive unknown-tool errors. Tools only rename or delete directly, never set transition aliases.
 - `job` (`id` plus `op: read | wait | kill`) carries background-job reads and writes (ADR 0037 decision 4). Foreground-truncation output shares one id space with background jobs (ADR 0037 decision 3a).

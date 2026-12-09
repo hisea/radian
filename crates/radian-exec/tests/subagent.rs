@@ -70,8 +70,13 @@ fn spawn_parent(env: &Env, args: &[&str]) -> Child {
 /// [`spawn_parent`] with extra environment (e.g. `RADIAN_CONFIG`, which the child inherits too).
 fn spawn_parent_env(env: &Env, args: &[&str], extra: &[(&str, String)]) -> Child {
     let mut command = Command::new(common::radian_bin());
+    command.arg("exec");
+    // `subagent` is outside `radian exec`'s core set (ADR 0043 §4), so the parent of these
+    // tests names the full set unless the test chooses its own.
+    if !args.contains(&"--tools") {
+        command.args(["--tools", "all"]);
+    }
     command
-        .arg("exec")
         .args(args)
         .env_remove("OPENAI_API_KEY")
         .env_remove("ANTHROPIC_API_KEY")
@@ -367,6 +372,14 @@ async fn a_general_child_has_no_subagent_tool() {
         names.iter().any(|name| name == "write"),
         "`general` keeps the parent's ordinary tools: {names:?}"
     );
+    // The child is a `radian exec`, whose own default is the core set (ADR 0043 §4). The
+    // parent starts it with `--tools all`, so it has the tools outside that set too.
+    for outside_core in ["grep", "glob", "goal"] {
+        assert!(
+            names.iter().any(|name| name == outside_core),
+            "`general` has every built-in tool but `subagent`, `{outside_core}` too: {names:?}"
+        );
+    }
 
     // ADR 0043 1a point 6: the lineage is durable, and it is what makes the depth rule hold
     // on a resume as well.
