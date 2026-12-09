@@ -16,6 +16,7 @@ mod test_support;
 pub use config::{ConfigQueue, ConfigSlot, ModelRoute};
 pub use driver::{BudgetFor, CompactionSettingsFor};
 pub use driver::{Driver, DriverError, RuntimeEvents};
+pub use driver::{TIME_NOTICE_PERCENTS, time_notice_text};
 pub use inbox::{
     CancelCause, Inbox, InboxEntry, InboxError, InputDrainedCallback, Lane, PendingWakeCallback,
     TurnClaimedCallback,

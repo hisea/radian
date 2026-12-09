@@ -116,7 +116,7 @@ The print-and-exit modes (`--list`, `--export`, `--search`, `--fork`) need no mo
 | `--session-dir` | `DIR` | `RADIAN_SESSION_DIR`, else default | — | Where session files live. |
 | `--include-usage` | optional `true` \| `false` | per route; see [providers](providers.md) | — | Ask the server to include usage in the stream. |
 | `--max-model-calls` | `N` | `1000` | — | Per-turn model call fuse. |
-| `--turn-timeout-secs` | `N` | — | — | Per-turn time limit in seconds. |
+| `--turn-timeout-secs` | `N` | — | — | Per-turn time limit in seconds. A turn that reaches it is stopped (`stop_reason` `deadline`). When 50% of the limit is used, and again at 80%, radian adds one message that tells the model the used time and the time that is left; a step that passes both marks adds one message. Without the flag there is no limit and no such message. |
 | `--context-window` | `TOKENS` | catalog lookup | — | Explicit context window. Wins over the catalog. |
 | `--offline-catalog` | — | fetch | — | Use only the local catalog cache. |
 | `--catalog-provider` | `PROVIDER` | derived from host | — | The models.dev provider id for the lookup. |
