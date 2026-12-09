@@ -1727,7 +1727,7 @@ async fn a_sandboxed_compound_shell_command_runs_without_a_prompt() {
     assert!(marker.exists(), "the compound ran: {stderr}");
     let simple = tool_result_for(&server, 1, "c1");
     assert!(
-        simple.contains("$ git status") && !simple.contains("denied"),
+        simple.starts_with("exit code: ") && !simple.contains("denied"),
         "the simple command ran: {simple}"
     );
     let compound = tool_result_for(&server, 2, "c2");

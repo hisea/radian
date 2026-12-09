@@ -472,7 +472,11 @@ async fn trusted_shell_runs_the_user_pre_commit_hook() {
     .await
     .unwrap();
     assert!(marker.exists(), "a trusted shell runs the pre-commit hook");
-    assert!(output_text(&out).contains("trusted") || output_text(&out).is_empty());
+    assert!(
+        output_text(&out).starts_with("exit code: 0\n"),
+        "the commit succeeded: {}",
+        output_text(&out)
+    );
     let log = std::process::Command::new("git")
         .current_dir(&ws)
         .args(["log", "--format=%s", "-1"])

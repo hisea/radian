@@ -610,7 +610,7 @@ mod tests {
 
     #[test]
     fn the_shell_body_marks_the_stderr_section() {
-        let text = "$ run\nexit code: 1\n--- stdout ---\nout\n--- stderr ---\nboom\nmore";
+        let text = "exit code: 1\n--- stdout ---\nout\n--- stderr ---\nboom\nmore";
         let card = card("shell", json!({"command": "run"}));
         let body = shell_body(&card, text);
         let warned: Vec<usize> = body
@@ -628,7 +628,7 @@ mod tests {
             .map(|(i, _)| i)
             .collect();
         // The marker line itself and the two stderr lines.
-        assert_eq!(warned, vec![4, 5, 6]);
+        assert_eq!(warned, vec![3, 4, 5]);
     }
 
     /// `patch` / `write`: the title is the path, the `+N −M` counts are the meta's
