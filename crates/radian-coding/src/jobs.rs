@@ -1019,15 +1019,14 @@ pub(crate) fn job_schema() -> serde_json::Value {
         "id".into(),
         json!({
             "type": "string",
-            "description": "Job id that `shell` returned."
+            "description": "Job id from `shell`."
         }),
     );
     properties.insert(
         "op".into(),
         json!({
             "type": "string",
-            "enum": ["read", "wait", "kill"],
-            "description": "`read` reads the output. `wait` waits for the end. `kill` stops the job."
+            "enum": ["read", "wait", "kill"]
         }),
     );
     // The full-file read arguments (crate::output); only `read` uses them.
@@ -1041,8 +1040,8 @@ pub(crate) fn job_schema() -> serde_json::Value {
         json!({
             "type": "integer",
             "minimum": 1,
-            "description": "Milliseconds `wait` may block. Default: 30000. \
-                            Maximum: 600000. On timeout, the job keeps running."
+            "maximum": 600_000,
+            "description": "Milliseconds `wait` may block. Default: 30000."
         }),
     );
     json!({
@@ -1059,13 +1058,11 @@ pub(crate) fn job_schema() -> serde_json::Value {
 pub(crate) fn job_spec() -> ToolSpec {
     ToolSpec {
         name: "job".into(),
-        description: "Read or stop one `shell` job. Pass its job id. The `read` op with no \
-                      range returns the output since your last read, plus `[status: ...]`. \
-                      `wait` blocks until the job ends or `timeout_ms` elapses. `wait` never \
-                      kills the job. `kill` stops the job's whole process group. The tool \
-                      sends SIGTERM first and SIGKILL after 3 s. `kill` on a finished job \
-                      only reports its state. This tool is the only way to read the output \
-                      file. A completion notice arrives when the job ends."
+        description: "Read, wait for, or stop one `shell` job. The `read` op with no range \
+                      returns the output since your last read, plus `[status: ...]`. `wait` \
+                      blocks until the job ends or `timeout_ms` elapses. `wait` never kills \
+                      the job. `kill` stops the job's whole process group. This tool is the \
+                      only way to read the output file. A completion notice arrives when the job ends."
             .into(),
         input_schema: job_schema(),
         concurrency: ToolConcurrency::Shared,
