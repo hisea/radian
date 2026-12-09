@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use radian_core::{EventSink, InputSource, RunStatus};
+use radian_core::{EventSink, InputSource, MessageId, RunStatus};
 use radian_runtime::CancelCause;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -52,6 +52,8 @@ pub(crate) struct State {
     runtime_events: Mutex<Option<Arc<AcpRuntimeEvents>>>,
     /// True from the moment a prompt is accepted until its turn ends.
     prompt_active: AtomicBool,
+    /// Numbers the ids of `_radian/steer` messages.
+    next_steer: AtomicI64,
     /// Wakes an in-flight `request_permission` wait when the turn is cancelled.
     cancel: Notify,
     /// Wakes the prompt driver when the driver task ends.
@@ -79,6 +81,7 @@ impl State {
             events: Mutex::new(None),
             runtime_events: Mutex::new(None),
             prompt_active: AtomicBool::new(false),
+            next_steer: AtomicI64::new(1),
             cancel: Notify::new(),
             driver_ended: Notify::new(),
             driver_end: Mutex::new(None),
@@ -271,6 +274,7 @@ async fn handle_line(
                     .await;
             }
             "session/prompt" => prompt_request(state, &id, params).await,
+            "_radian/steer" => steer_request(state, &id, params).await,
             other => {
                 state
                     .out()
@@ -631,15 +635,93 @@ async fn prompt_request(state: &Arc<State>, id: &Value, params: Value) {
     let id = id.clone();
     let task = tokio::spawn(async move {
         let result = prompt_turn(&task_state, params).await;
+        // Cleared before the answer is written: a client that reads the answer and then sends
+        // `_radian/steer` must find the session idle (ADR 0049 decision 12).
+        task_state.prompt_active.store(false, Ordering::Release);
         match result {
             Ok(result) => task_state.out().respond(&id, result).await,
             Err((code, message)) => {
                 task_state.out().respond_error(&id, code, &message).await;
             }
         }
-        task_state.prompt_active.store(false, Ordering::Release);
     });
     *state.prompt_task.lock().unwrap() = Some(task);
+}
+
+/// The extension request that hands a message to the running turn (ADR 0049 decision 12): it
+/// goes through the inbox's `steer`, or is answered `taken: false` when no turn runs.
+async fn steer_request(state: &Arc<State>, id: &Value, params: Value) {
+    match steer(state, params).await {
+        Ok(taken) => state.out().respond(id, json!({ "taken": taken })).await,
+        Err((code, message)) => state.out().respond_error(id, code, &message).await,
+    }
+}
+
+async fn steer(state: &Arc<State>, params: Value) -> Result<bool, (i64, String)> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Steer {
+        session_id: String,
+        prompt: Vec<Value>,
+    }
+    let request: Steer = serde_json::from_value(params)
+        .map_err(|error| (protocol::INVALID_PARAMS, format!("steer request: {error}")))?;
+    let (Some(session), Some(session_id), Some(events)) =
+        (state.session(), state.session_id(), state.events())
+    else {
+        return Err((
+            protocol::INVALID_PARAMS,
+            "steer request before session/new or session/load".to_owned(),
+        ));
+    };
+    if request.session_id != session_id {
+        return Err((
+            protocol::INVALID_PARAMS,
+            format!("unknown session {}", request.session_id),
+        ));
+    }
+    let text = protocol::prompt_text(&request.prompt)
+        .map_err(|error| (protocol::INVALID_PARAMS, error))?;
+    let running =
+        state.prompt_active.load(Ordering::Acquire) || events.busy() || session.turn_running();
+    if !running {
+        return Ok(false);
+    }
+    // The inbox keeps a caller-chosen id, so the event sink knows this message before the
+    // transcript can append it.
+    let id = steer_message_id(state.next_steer.fetch_add(1, Ordering::AcqRel));
+    let mut message = radian_core::Message::user(text);
+    if let radian_core::Message::User { meta, .. } = &mut message {
+        meta.id = Some(id.clone());
+    }
+    session.hooks().observe_input_source(InputSource::User);
+    events.expect_steered(id.clone());
+    match session.inbox().steer(message, InputSource::User).await {
+        Ok(_) => Ok(true),
+        Err(error) => {
+            events.forget_steered(&id);
+            Err((
+                protocol::INTERNAL_ERROR,
+                format!("cannot enqueue the message: {error}"),
+            ))
+        }
+    }
+}
+
+/// The id of a steered message. The transcript is the authority for "already admitted"
+/// (ADR 0011 L3-1), so an id must never repeat across processes: a loaded session's transcript
+/// can hold an earlier process's steer, and a counter that restarts at 1 would let recovery drop
+/// a new steer as already admitted. The process id and the wall clock make the prefix unique
+/// to this process; the counter orders the steers within it.
+fn steer_message_id(seq: i64) -> MessageId {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_nanos())
+        .unwrap_or(0);
+    MessageId(format!(
+        "acp-steer-{:x}-{nanos:x}-{seq}",
+        std::process::id()
+    ))
 }
 
 /// Runs one prompt turn and builds its `session/prompt` result.
