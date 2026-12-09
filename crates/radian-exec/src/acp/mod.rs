@@ -52,6 +52,9 @@ pub(crate) struct State {
     runtime_events: Mutex<Option<Arc<AcpRuntimeEvents>>>,
     /// True from the moment a prompt is accepted until its turn ends.
     prompt_active: AtomicBool,
+    /// Set once the active prompt's own message is in the inbox, so a steer never enters the
+    /// inbox ahead of the prompt it steers.
+    prompt_enqueued: AtomicBool,
     /// Numbers the ids of `_radian/steer` messages.
     next_steer: AtomicI64,
     /// Wakes an in-flight `request_permission` wait when the turn is cancelled.
@@ -81,6 +84,7 @@ impl State {
             events: Mutex::new(None),
             runtime_events: Mutex::new(None),
             prompt_active: AtomicBool::new(false),
+            prompt_enqueued: AtomicBool::new(false),
             next_steer: AtomicI64::new(1),
             cancel: Notify::new(),
             driver_ended: Notify::new(),
@@ -637,6 +641,7 @@ async fn prompt_request(state: &Arc<State>, id: &Value, params: Value) {
         let result = prompt_turn(&task_state, params).await;
         // Cleared before the answer is written: a client that reads the answer and then sends
         // `_radian/steer` must find the session idle (ADR 0049 decision 12).
+        task_state.prompt_enqueued.store(false, Ordering::Release);
         task_state.prompt_active.store(false, Ordering::Release);
         match result {
             Ok(result) => task_state.out().respond(&id, result).await,
@@ -683,7 +688,7 @@ async fn steer(state: &Arc<State>, params: Value) -> Result<bool, (i64, String)>
     let text = protocol::prompt_text(&request.prompt)
         .map_err(|error| (protocol::INVALID_PARAMS, error))?;
     let running =
-        state.prompt_active.load(Ordering::Acquire) || events.busy() || session.turn_running();
+        state.prompt_enqueued.load(Ordering::Acquire) || events.busy() || session.turn_running();
     if !running {
         return Ok(false);
     }
@@ -767,6 +772,7 @@ async fn prompt_turn(state: &Arc<State>, params: Value) -> Result<Value, (i64, S
                 format!("cannot enqueue the prompt: {error}"),
             )
         })?;
+    state.prompt_enqueued.store(true, Ordering::Release);
     // ADR 0049: the answer waits for the driver's **journaled** turn end, not only the core's
     // live `RunFinished`, and it waits for the end of the turn that claimed **this** message
     // (`InputClaimed`) — never for the next turn end to happen. A background job from an
