@@ -388,10 +388,17 @@ impl SubagentSession {
             args.push("--workspace".into());
             args.push(root.to_string_lossy().into_owned());
         }
-        if kind == Kind::Explore {
-            args.push("--tools".into());
-            args.push("read,glob,grep".into());
-        }
+        // The child is a `radian exec`, whose own default is the core set (ADR 0043 §4). A
+        // child that is not `explore` keeps every built-in tool, so the flag is always sent.
+        args.push("--tools".into());
+        args.push(
+            if kind == Kind::Explore {
+                "read,glob,grep"
+            } else {
+                "all"
+            }
+            .into(),
+        );
         let route = self.route_for(kind);
         if !route.model.is_empty() {
             args.push("--model".into());

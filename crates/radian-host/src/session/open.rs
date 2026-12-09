@@ -76,7 +76,7 @@ pub async fn open_session(
         skills_extra_paths,
         skills_builtin,
         skills_disabled,
-        tools_allow,
+        tool_set,
         skills_allow,
         subtree_files,
         hooks: hooks_config,
@@ -305,6 +305,9 @@ pub async fn open_session(
         }
     };
     let shared_skills = Arc::new(skills);
+    // ADR 0043 §4: the set is resolved once the skills are known, because the core set
+    // mounts `skill` only for a skill the user placed.
+    let tools_allow = tool_set.allow_list(&shared_skills);
 
     // The built-in coding tools are built here. `harden_git` is the trust decision
     // (ADR 0039 decision 5): an untrusted project hardens git in every shell child. The
@@ -414,7 +417,17 @@ pub async fn open_session(
         inner: runtime_events,
     });
     // Skills (ADR 0025 S1): the section is appended after the base prompt (ADR 0025 S6).
-    let skills_hooks = Arc::new(SkillsHooks::new(&shared_skills));
+    // ADR 0043 §4: the section tells the model to read a skill with the `skill` tool, so a
+    // session that does not mount `skill` gets no section.
+    let skill_mounted = !shared_skills.is_empty()
+        && tools_allow
+            .as_ref()
+            .is_none_or(|allow| allow.iter().any(|name| name == "skill"));
+    let skills_hooks = Arc::new(SkillsHooks::new(if skill_mounted {
+        &shared_skills
+    } else {
+        &[]
+    }));
     radian_session::trace::took("open/hooks+skills", t0);
     let spec_sink: std::sync::Arc<std::sync::Mutex<Option<Vec<radian_core::ToolSpec>>>> =
         std::sync::Arc::new(std::sync::Mutex::new(None));

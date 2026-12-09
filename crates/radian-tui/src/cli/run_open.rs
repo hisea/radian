@@ -465,7 +465,7 @@ pub(super) fn open_session_and_refresh(
                     mcp_config: cli.mcp_config.clone(),
                     trust: trust_setup.resolved.decision.as_bool(),
                 }),
-                tools_allow: None,
+                tool_set: radian_host::ToolSet::All,
                 project_hooks,
                 trust: trust_setup,
                 resume: resume.is_some(),

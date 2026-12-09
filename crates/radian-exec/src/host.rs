@@ -43,6 +43,9 @@ pub(crate) struct HostWiring {
     pub(crate) trust_interactive: bool,
     /// The line hub the trust question reads; `None` when it cannot be shown.
     pub(crate) trust_lines: Option<LineHub>,
+    /// The built-in tools when `--tools` is absent (ADR 0043 §4): the core set for `radian
+    /// exec`, every tool for `radian acp`.
+    pub(crate) default_tools: radian_host::ToolSet,
 }
 
 /// The session plus the values the line host still needs after it opens.
@@ -75,6 +78,7 @@ pub(crate) async fn open_host_session(
         extra_mcp,
         trust_interactive,
         trust_lines,
+        default_tools,
     } = wiring;
 
     let profile_arg = setup.profile;
@@ -224,14 +228,12 @@ pub(crate) async fn open_host_session(
         .parent
         .as_ref()
         .map(|id| radian_session::ForkParent::subagent(id.clone(), cli.parent_seq));
-    // The hidden `--tools` list is a physical unmount (the `explore` child's three read tools).
-    let tools_allow = cli.tools.as_deref().map(|raw| {
-        raw.split(',')
-            .map(str::trim)
-            .filter(|name| !name.is_empty())
-            .map(str::to_owned)
-            .collect::<Vec<String>>()
-    });
+    // ADR 0043 §4: `--tools` chooses the built-in tools; a tool outside the set is not
+    // mounted at all. Without the flag the command's own default applies.
+    let tool_set = match cli.tools.as_deref() {
+        Some(raw) => radian_host::ToolSet::parse(raw).map_err(SetupError)?,
+        None => default_tools,
+    };
 
     // ADR 0023 U5: the one place a session is established; `radian-tui` calls the same function
     // with its own bindings. ADR 0032 slice 5: `LeadSetup::setup` fills what every host-opened
@@ -266,7 +268,7 @@ pub(crate) async fn open_host_session(
             access_builder: None,
             parent,
             subagent: Some(subagent_parts),
-            tools_allow,
+            tool_set,
             project_hooks,
             trust: trust_setup,
             resume: cli.resume.is_some(),

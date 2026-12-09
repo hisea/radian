@@ -44,6 +44,78 @@ pub struct HostTools {
     spec_sink: Option<std::sync::Arc<std::sync::Mutex<Option<Vec<ToolSpec>>>>>,
 }
 
+/// Every built-in tool name (ADR 0043 §4), in the order the manual lists them. The
+/// `radian exec --tools` parser and the docs drift test both read this list.
+pub const BUILT_IN_TOOLS: [&str; 11] = [
+    "read", "write", "patch", "glob", "grep", "shell", "job", "ask_user", "skill", "subagent",
+    "goal",
+];
+
+/// The core set (ADR 0043 §4): what `radian exec` mounts when `--tools` is absent. `skill`
+/// joins it only for a skill the user placed ([`ToolSet::allow_list`]).
+pub const CORE_TOOLS: [&str; 6] = ["read", "write", "patch", "shell", "job", "ask_user"];
+
+/// Which built-in tools a session mounts (ADR 0043 §4). Each tool's own mount rule still
+/// applies inside the set: `shell` needs a sandbox, `ask_user` a person who can answer,
+/// `skill` a discovered skill, `subagent` a parent session.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum ToolSet {
+    /// Every built-in tool.
+    #[default]
+    All,
+    /// [`CORE_TOOLS`], and `skill` when a skill that is not built in was discovered.
+    Core,
+    /// Exactly these names.
+    Only(Vec<String>),
+}
+
+impl ToolSet {
+    /// The allow-list for a session that discovered `skills`. `None` mounts every built-in.
+    pub fn allow_list(&self, skills: &[crate::skills::Skill]) -> Option<Vec<String>> {
+        match self {
+            Self::All => None,
+            Self::Only(names) => Some(names.clone()),
+            Self::Core => {
+                let mut names: Vec<String> = CORE_TOOLS.iter().map(|&n| n.to_owned()).collect();
+                if skills
+                    .iter()
+                    .any(|skill| skill.source != crate::skills::SkillSource::Builtin)
+                {
+                    names.push("skill".to_owned());
+                }
+                Some(names)
+            }
+        }
+    }
+
+    /// Parses a `--tools` value: `all`, `core`, or built-in tool names separated by commas.
+    /// An unknown name is an error that lists the allowed names.
+    pub fn parse(raw: &str) -> Result<Self, String> {
+        match raw.trim() {
+            "all" => return Ok(Self::All),
+            "core" => return Ok(Self::Core),
+            _ => {}
+        }
+        let mut names = Vec::new();
+        for name in raw
+            .split(',')
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+        {
+            if !BUILT_IN_TOOLS.contains(&name) {
+                return Err(format!(
+                    "--tools: `{name}` is not a built-in tool; use `all`, `core`, or names from: {}",
+                    BUILT_IN_TOOLS.join(", ")
+                ));
+            }
+            if !names.iter().any(|known| known == name) {
+                names.push(name.to_owned());
+            }
+        }
+        Ok(Self::Only(names))
+    }
+}
+
 impl HostTools {
     pub fn new(coding: Option<CodingTools>, mcp: McpToolProvider) -> Self {
         Self {
@@ -336,6 +408,66 @@ mod tests {
     use super::*;
     use radian_core::ToolConcurrency;
     use serde_json::json;
+
+    fn skill_from(source: crate::skills::SkillSource) -> crate::skills::Skill {
+        crate::skills::Skill {
+            name: "s".to_owned(),
+            description: "d".to_owned(),
+            path: "/x/SKILL.md".into(),
+            dir: "/x".into(),
+            disable_model_invocation: false,
+            source,
+            body: None,
+        }
+    }
+
+    /// ADR 0043 §4: `all`, `core`, or names from the catalog; a duplicate is kept once and
+    /// an unknown name is an error that lists the catalog.
+    #[test]
+    fn a_tools_value_parses_to_a_set() {
+        assert_eq!(ToolSet::parse("all"), Ok(ToolSet::All));
+        assert_eq!(ToolSet::parse(" core "), Ok(ToolSet::Core));
+        assert_eq!(
+            ToolSet::parse("read, grep,read,"),
+            Ok(ToolSet::Only(vec!["read".to_owned(), "grep".to_owned()]))
+        );
+        let error = ToolSet::parse("read,list").unwrap_err();
+        assert!(error.contains("`list` is not a built-in tool"), "{error}");
+        assert!(error.contains(&BUILT_IN_TOOLS.join(", ")), "{error}");
+        // The two words are values, not tool names inside a list.
+        assert!(ToolSet::parse("read,all").is_err());
+        for name in CORE_TOOLS {
+            assert!(BUILT_IN_TOOLS.contains(&name), "{name}");
+        }
+    }
+
+    /// ADR 0043 §4: the core set gains `skill` only for a skill that is not built in.
+    #[test]
+    fn the_core_set_mounts_skill_only_for_a_skill_the_user_placed() {
+        use crate::skills::SkillSource;
+        let core: Vec<String> = CORE_TOOLS.iter().map(|&name| name.to_owned()).collect();
+        assert_eq!(ToolSet::Core.allow_list(&[]), Some(core.clone()));
+        assert_eq!(
+            ToolSet::Core.allow_list(&[skill_from(SkillSource::Builtin)]),
+            Some(core.clone())
+        );
+        for source in [SkillSource::User, SkillSource::Extra, SkillSource::Project] {
+            let allow = ToolSet::Core
+                .allow_list(&[skill_from(SkillSource::Builtin), skill_from(source)])
+                .unwrap();
+            assert_eq!(
+                allow.last().map(String::as_str),
+                Some("skill"),
+                "{source:?}"
+            );
+            assert_eq!(allow[..allow.len() - 1], core[..]);
+        }
+        assert_eq!(ToolSet::All.allow_list(&[]), None);
+        assert_eq!(
+            ToolSet::Only(vec!["read".to_owned()]).allow_list(&[skill_from(SkillSource::User)]),
+            Some(vec!["read".to_owned()])
+        );
+    }
 
     fn spec(name: &str) -> ToolSpec {
         ToolSpec {

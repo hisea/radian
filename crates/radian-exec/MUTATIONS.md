@@ -909,3 +909,14 @@ T-0020 (test-suite dedupe): `cmd_run.rs` dropped `a_model_error_exits_one` (same
 | T-0020-M1 | `exit_code_for_status` maps `RunStatus::Failed` to 0 | `cmd_run::diagnostics_carry_the_radian_prefix`, `cmd_run::a_context_overflow_error_adds_a_hint` | ✅ 2 failed |
 
 1/1 caught.
+
+## exec-default-tools: `radian exec` mounts the core set (ADR 0043 §4)
+
+The mutation was applied by hand to `src/chat.rs`, the binary rebuilt, the tests run, and the
+line restored afterwards.
+
+| # | Mutation | Result | Test that caught it |
+|---|---|---|---|
+| exec-default-tools-M1 | `radian exec` passes `ToolSet::All` as its default instead of `ToolSet::Core` | ✅ 3 failed | `cmd_run::exec_mounts_the_core_set_by_default`, `cmd_run::a_user_skill_adds_the_skill_tool_to_the_core_set`, `cmd_run::a_headless_exec_mounts_no_orchestration_tools` |
+
+1/1 caught.

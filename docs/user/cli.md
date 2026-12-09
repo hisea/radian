@@ -93,6 +93,7 @@ The print-and-exit modes (`--list`, `--export`, `--search`, `--fork`) need no mo
 | `--system-file` | `FILE` | — | — | Read the system prompt from this file. |
 | `--mcp-config` | `FILE` | — | — | MCP servers JSON file. |
 | `--workspace` | `DIR` | current directory | — | Root the built-in file tools here. |
+| `--tools` | `all` \| `core` \| `NAME,...` | `core` | — | The built-in tools the session mounts. See [the tool set](tools.md#the-tool-set). |
 | `--profile` | `workspace` \| `full` | `full` | — | Permission tier. The aliases `workspace-write` and `full-access` are accepted but hidden from `--help`. A project file can only narrow it. |
 | `--allow-shell-command` | `PREFIX` | — | — | Allow one simple shell prefix without asking. Repeatable. |
 | `--approval` | `POLICY` | `on-ask` | — | `on-ask`, `always`, `never`, or `auto`. The file is the fallback; `auto` in the file has no effect under `full`. |

@@ -367,13 +367,14 @@ async fn system_prompt_is_sent() {
     assert_eq!(system["role"], "system");
     let content = system["content"].as_str().unwrap_or_default();
     // ADR 0036: `--system` replaces the role layer only. Layer 0a `<runtime>` is
-    // first and layer 0b `<session>` is last; the skills section (ADR 0025) sits between them.
+    // first and layer 0b `<session>` is last. This run mounts no `skill` tool (the core set,
+    // ADR 0043 §4), so there is no skills section between them.
     assert!(content.starts_with("<runtime>"), "{content}");
     assert!(
         content.contains("<role>\nBe brief.\n</role>"),
         "the role layer is the --system text: {content}"
     );
-    assert!(content.contains("## Skills (ADR 0025)"), "{content}");
+    assert!(!content.contains("## Skills (ADR 0025)"), "{content}");
     assert!(
         content.trim_end().ends_with("</session>"),
         "layer 0b is last: {content}"
@@ -3060,6 +3061,9 @@ async fn grep_paths_and_glob_results_trigger_their_subtrees() {
                 ws.to_str().unwrap(),
                 "--session-dir",
                 sessions.to_str().unwrap(),
+                // `grep` and `glob` are outside the core set (ADR 0043 §4).
+                "--tools",
+                "all",
                 "-p",
                 "go",
             ],
@@ -3180,17 +3184,134 @@ async fn a_headless_exec_mounts_no_orchestration_tools() {
             "`{gone}` must not be mounted: {names:?}"
         );
     }
-    // The exact set: a headless session with no `--workspace` mounts the
-    // built-in `skill` (its `theme-import` skill is compiled in), `subagent` (ADR 0043
-    // decision 1a — a parent mounts it even with no workspace; only `explore` needs one) and
-    // `goal` (ADR 0047 — host-level like `ask_user`, answering `no_active_goal` without one),
-    // and nothing else.
-    let mut got = names.clone();
-    got.sort();
-    assert_eq!(
-        got,
-        ["goal", "skill", "subagent"],
+    // The exact set (ADR 0043 §4): `radian exec` mounts the core set, and every core tool
+    // needs a workspace or a person, so a headless session with no `--workspace` and no skill
+    // of the user's mounts no built-in tool.
+    assert!(
+        names.is_empty(),
         "the exact tool set of a fresh headless session: {names:?}"
+    );
+}
+
+/// Runs one `-p hi` turn with `extra` flags against a private home and returns the exit
+/// code, stderr, the advertised tool names and the system prompt of the first request.
+async fn one_turn_tool_set(
+    label: &str,
+    extra: &[&str],
+    user_skill: bool,
+) -> (i32, String, Vec<String>, String) {
+    let server = MockServer::start(vec![text_reply("hi")]).await;
+    let home = scratch(label);
+    if user_skill {
+        let dir = home.join("skills/greet");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("SKILL.md"),
+            "---\nname: greet\ndescription: Say hello.\n---\nSay hello.\n",
+        )
+        .unwrap();
+    }
+    let ws = home.join("ws");
+    std::fs::create_dir_all(&ws).unwrap();
+    let mut args = vec!["--model", "m", "--base-url", &server.base_url, "-p", "hi"];
+    let ws_text = ws.to_str().unwrap().to_owned();
+    let mut extra: Vec<&str> = extra.to_vec();
+    if let Some(slot) = extra.iter_mut().find(|arg| **arg == "<ws>") {
+        *slot = &ws_text;
+    }
+    args.extend(extra);
+    let (code, _, stderr) = feed_and_wait(
+        spawn_radian(&args, &[("RADIAN_HOME", home.to_str().unwrap())]),
+        "",
+    )
+    .await;
+    if server.requests().is_empty() {
+        return (code, stderr, Vec::new(), String::new());
+    }
+    let system = server.requests()[0].json()["messages"][0]["content"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    (code, stderr, advertised_tools(&server, 0), system)
+}
+
+/// ADR 0043 §4: without `--tools`, `radian exec` mounts the core set. With a workspace and no
+/// skill of the user's that is the five file and command tools, and the system prompt has no
+/// skills section because `skill` is not mounted.
+#[tokio::test]
+async fn exec_mounts_the_core_set_by_default() {
+    let (code, stderr, names, system) =
+        one_turn_tool_set("core-default", &["--workspace", "<ws>"], false).await;
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(names, ["read", "write", "patch", "shell", "job"]);
+    assert!(!system.contains("## Skills"), "{system}");
+
+    // `--tools core` is the same set.
+    let (code, stderr, explicit, _) = one_turn_tool_set(
+        "core-explicit",
+        &["--workspace", "<ws>", "--tools", "core"],
+        false,
+    )
+    .await;
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(explicit, names);
+}
+
+/// ADR 0043 §4: a skill the user placed adds `skill` to the core set, and with it the skills
+/// section. The built-in skills alone do not (the test above).
+#[tokio::test]
+async fn a_user_skill_adds_the_skill_tool_to_the_core_set() {
+    let (code, stderr, names, system) =
+        one_turn_tool_set("core-skill", &["--workspace", "<ws>"], true).await;
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(names, ["read", "write", "patch", "shell", "job", "skill"]);
+    assert!(system.contains("## Skills"), "{system}");
+    assert!(system.contains("- greet: Say hello."), "{system}");
+}
+
+/// ADR 0043 §4: `--tools all` mounts every built-in tool the session can have. With no
+/// workspace that is `skill` (a built-in skill is compiled in), `subagent` (a parent mounts
+/// it even with no workspace) and `goal` (host level).
+#[tokio::test]
+async fn tools_all_mounts_every_built_in_tool() {
+    let (code, stderr, mut names, system) =
+        one_turn_tool_set("tools-all", &["--tools", "all"], false).await;
+    assert_eq!(code, 0, "{stderr}");
+    names.sort();
+    assert_eq!(names, ["goal", "skill", "subagent"]);
+    assert!(system.contains("## Skills"), "{system}");
+
+    let (code, stderr, mut names, _) = one_turn_tool_set(
+        "tools-all-ws",
+        &["--workspace", "<ws>", "--tools", "all"],
+        false,
+    )
+    .await;
+    assert_eq!(code, 0, "{stderr}");
+    names.sort();
+    assert_eq!(
+        names,
+        [
+            "glob", "goal", "grep", "job", "patch", "read", "shell", "skill", "subagent", "write"
+        ]
+    );
+}
+
+/// ADR 0043 §4: a `--tools` name outside the catalog is a usage error that lists the catalog,
+/// and no request is sent.
+#[tokio::test]
+async fn an_unknown_tools_name_stops_startup() {
+    let (code, stderr, names, _) =
+        one_turn_tool_set("tools-unknown", &["--tools", "read,grepp"], false).await;
+    assert_eq!(code, 2, "{stderr}");
+    assert!(names.is_empty());
+    assert!(
+        stderr.contains("`grepp` is not a built-in tool"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains(&radian_host::BUILT_IN_TOOLS.join(", ")),
+        "{stderr}"
     );
 }
 
