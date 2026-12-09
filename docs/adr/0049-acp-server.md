@@ -99,7 +99,7 @@ A model or hook error that ends the turn (ADR 0017) is `refusal` with the error 
 `_meta.radian.error`. `max_tokens` means the turn ended on a truncated response with no tool calls
 after two truncated responses in a row had already continued it (ADR 0017 §2). A truncated response
 with tool calls continues the turn and never produces `max_tokens` by itself. A second `session/prompt` while a turn or a wake turn is running is
-refused with an error. `session/cancel` calls the inbox's requested cancellation, the same
+refused with an error; `_radian/steer` (decision 12) is the only way to hand a message to a running turn. `session/cancel` calls the inbox's requested cancellation, the same
 interruption an ESC produces in the TUI, and the journal keeps the interrupted prefix
 (ADR 0003). A `cancelled` answer to a permission request also cancels the turn.
 
@@ -230,9 +230,40 @@ ADR 0011) is replayed the same way.
 The `allow_always` grant of decision 7 lives in the process that answered it, so a loaded
 session has none: the first call that needs an approval asks again.
 
+### 12. `_radian/steer` hands a message to the running turn
+
+The protocol has no standard request for a message that arrives while a turn runs, so the host
+adds one extension request; a standard client never sends it and loses nothing. Its params are
+`sessionId` and `prompt`, the same content blocks `session/prompt` takes (decision 4: text and
+resource links, anything else is an invalid-parameters error). The session id must be this
+process's session; another id is an invalid-parameters error, and so is a request before
+`session/new` or `session/load`.
+
+The answer is `{"taken": true}` or `{"taken": false}`:
+
+- `taken: true`: a turn was running (a prompt's turn or a wake turn, ADR 0037), and the message
+  entered the inbox as `steer` with `InputSource::User` (ADR 0011 L1, L2). It is journaled and
+  admitted exactly as a `session/prompt` message is, but it enters the running turn at the next
+  safe point, after the tool calls already running, as the full-screen interface's mid-turn
+  message does. If the turn ended before the safe point, ADR 0011 L5 applies: the message opens
+  the next turn.
+- `taken: false`: no turn is running. Nothing was enqueued or journaled, and the client sends an
+  ordinary `session/prompt`.
+
+The running `session/prompt` still gets one answer, for the whole turn; the steered message
+belongs to that turn and answers nothing itself. A steer that arrives while a
+`session/request_permission` waits is taken and delivered after that request is answered; it
+does not answer the request. The steered message is streamed as a `user_message_chunk`
+`session/update` when the transcript appends it, the way the TUI shows it live; the
+`session/prompt` message itself is not echoed. `session/load` replays it as any user message
+(decision 11).
+
+`initialize` advertises the request under `agentCapabilities._meta.radian.steer: true`, so a
+client can tell whether this radian has it.
+
 ## Constraints and Costs
 
-- One prompt runs at a time per process; parallel work belongs to the
+- One prompt runs at a time per process (a steer joins that turn); parallel work belongs to the
   `subagent` tool or to separate processes, not to one ACP connection.
 - `request_permission` is a lossy channel for structured questions: free text and
   multi-selection are not representable.
