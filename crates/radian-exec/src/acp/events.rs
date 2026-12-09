@@ -192,6 +192,10 @@ pub(crate) struct AcpEvents {
     /// `call_id -> (tool name, arguments)` from the committed assistant message, so
     /// `ToolStarted` can report the title, kind, locations and raw input.
     tool_calls: Mutex<HashMap<String, (String, serde_json::Value)>>,
+    /// Ids of the messages `_radian/steer` enqueued and the transcript has not yet appended:
+    /// each is streamed once as a `user_message_chunk` (ADR 0049 decision 12). A
+    /// `session/prompt` message is never in it, so a prompt is never echoed.
+    steered: Mutex<HashSet<MessageId>>,
 }
 
 impl AcpEvents {
@@ -210,7 +214,19 @@ impl AcpEvents {
             busy: AtomicBool::new(false),
             ledger,
             tool_calls: Mutex::new(HashMap::new()),
+            steered: Mutex::new(HashSet::new()),
         }
+    }
+
+    /// Marks a message id as a steer whose transcript append is to be streamed. Called before
+    /// the message is enqueued, so the append can never be seen first.
+    pub(crate) fn expect_steered(&self, id: MessageId) {
+        self.steered.lock().unwrap().insert(id);
+    }
+
+    /// Forgets a steer id whose enqueue failed.
+    pub(crate) fn forget_steered(&self, id: &MessageId) {
+        self.steered.lock().unwrap().remove(id);
     }
 
     pub(crate) fn busy(&self) -> bool {
@@ -288,7 +304,19 @@ impl EventSink for AcpEvents {
                         Some(protocol::tool_output(&result)),
                     ));
                 }
-                Message::User { .. } => {}
+                Message::User { content, meta } => {
+                    let steered = meta
+                        .id
+                        .as_ref()
+                        .is_some_and(|id| self.steered.lock().unwrap().remove(id));
+                    if steered {
+                        for part in &content {
+                            if let radian_core::ContentPart::Text { text, .. } = part {
+                                self.notify(protocol::text_chunk("user_message_chunk", text));
+                            }
+                        }
+                    }
+                }
             },
             AgentEvent::ToolStarted { call_id, name, .. } => {
                 let known = self.tool_calls.lock().unwrap().get(&call_id).cloned();

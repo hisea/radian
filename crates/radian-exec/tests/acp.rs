@@ -2097,6 +2097,287 @@ async fn a_second_prompt_back_to_back_is_refused_and_the_first_answers_its_own_t
     assert_eq!(code, 0, "{stderr}");
 }
 
+/// The text of every user message in a recorded model request, in order.
+fn request_user_texts(request: &Value) -> Vec<String> {
+    request["messages"]
+        .as_array()
+        .expect("messages")
+        .iter()
+        .filter(|message| message["role"] == "user")
+        .map(|message| message["content"].to_string())
+        .collect()
+}
+
+/// ADR 0049 decision 12: `_radian/steer` while a turn waits on a permission request is taken,
+/// does not answer the request, and reaches the model after the tool result; the prompt gets
+/// one answer; the steered message streams as a `user_message_chunk`, is journaled with
+/// `InputSource::User`, and `session/load` replays it as a user message.
+#[tokio::test]
+async fn a_steer_during_a_turn_reaches_the_model_after_the_tool_result() {
+    let server = MockServer::start(vec![
+        tool_reply(
+            "call-shell",
+            "shell",
+            json!({
+                "command": "echo hi",
+                "outside_sandbox": true,
+                "outside_sandbox_reason": "the ACP steer test",
+            }),
+        ),
+        text_reply("steered answer"),
+    ])
+    .await;
+    let env = Env::fresh("steer");
+    let args = [
+        "--model",
+        "m",
+        "--base-url",
+        &server.base_url,
+        "--workspace",
+        env.workspace.to_str().unwrap(),
+        "--profile",
+        "workspace",
+    ];
+    let mut acp = Acp::spawn(&args, &env);
+    acp.initialize().await;
+    let new = acp.new_session(&env.workspace).await;
+    let session = new["result"]["sessionId"]
+        .as_str()
+        .expect("a session id")
+        .to_owned();
+    let prompt = acp.send_prompt(&session, "run it").await;
+
+    // Wait for the permission request: the turn is running and the tool is waiting.
+    let mut seen = Vec::new();
+    let permission = loop {
+        let message = acp.read().await;
+        if message["method"] == "session/request_permission" {
+            break message;
+        }
+        seen.push(message);
+    };
+    // The updates read so far are still the prompt's: hand them back to the reader.
+    acp.queued.extend(seen);
+
+    let steer = acp
+        .request(
+            "_radian/steer",
+            json!({
+                "sessionId": session,
+                "prompt": [{ "type": "text", "text": "STEERED-MESSAGE" }],
+            }),
+        )
+        .await;
+    assert_eq!(steer["result"], json!({ "taken": true }), "{steer}");
+
+    // The steer did not answer the permission request: the tool has not run, so the model has
+    // seen one request only.
+    assert_eq!(server.requests().len(), 1, "the tool is still waiting");
+    acp.write(json!({
+        "jsonrpc": "2.0",
+        "id": permission["id"].clone(),
+        "result": { "outcome": { "outcome": "selected", "optionId": "allow_once" } },
+    }))
+    .await;
+    let run = acp.collect_prompt(prompt, &session, Decision::None).await;
+    assert_eq!(run.result()["stopReason"], "end_turn", "{}", run.response);
+    assert_eq!(run.result()["_meta"]["radian"]["text"], "steered answer");
+
+    let requests = server.requests();
+    assert_eq!(requests.len(), 2, "one tool call and one answer");
+    let second = requests[1].json();
+    let roles: Vec<String> = second["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|message| message["role"].as_str().unwrap_or_default().to_owned())
+        .collect();
+    let tool = roles
+        .iter()
+        .position(|role| role == "tool")
+        .expect("a tool result");
+    let steered = second["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|message| message.to_string().contains("STEERED-MESSAGE"))
+        .expect("the steered message reaches the model");
+    assert!(
+        steered > tool,
+        "the steer follows the tool result: {roles:?}"
+    );
+    assert_eq!(
+        request_user_texts(&second).len(),
+        2,
+        "the prompt and the steer"
+    );
+
+    // Live: one user_message_chunk for the steer, none for the prompt.
+    let chunks: Vec<&Value> = run
+        .updates
+        .iter()
+        .filter(|update| update["sessionUpdate"] == "user_message_chunk")
+        .collect();
+    assert_eq!(chunks.len(), 1, "{:?}", run.updates);
+    assert_eq!(chunks[0]["content"]["text"], "STEERED-MESSAGE");
+
+    // Journaled as a user message with `InputSource::User`.
+    let path = env.sessions.join(format!("{session}.jsonl"));
+    let events = journal(&path);
+    let enqueued = events
+        .iter()
+        .find(|event| {
+            event["event"] == "InboxEnqueued"
+                && event["data"]["message"]
+                    .to_string()
+                    .contains("STEERED-MESSAGE")
+        })
+        .expect("the steer is journaled");
+    assert_eq!(enqueued["data"]["source"], "user", "{enqueued}");
+    assert_eq!(enqueued["data"]["lane"], "next_step", "{enqueued}");
+    let (code, stderr) = acp.finish().await;
+    assert_eq!(code, 0, "{stderr}");
+
+    // `session/load` replays the steered message as a user message.
+    let mut acp = Acp::spawn(&args, &env);
+    acp.initialize().await;
+    let (response, replayed) = acp.load_session(&session, &env.workspace).await;
+    assert!(response.get("error").is_none(), "{response}");
+    assert!(
+        replayed.iter().any(|update| {
+            update["sessionUpdate"] == "user_message_chunk"
+                && update["content"]["text"] == "STEERED-MESSAGE"
+        }),
+        "the replay carries the steered message: {replayed:?}"
+    );
+    let (code, stderr) = acp.finish().await;
+    assert_eq!(code, 0, "{stderr}");
+}
+
+/// ADR 0049 decision 12: with no turn running a steer is `taken: false`, writes nothing, and an
+/// ordinary prompt works after it.
+#[tokio::test]
+async fn a_steer_with_no_turn_running_is_not_taken_and_journals_nothing() {
+    let server = MockServer::start(vec![text_reply("plain answer")]).await;
+    let env = Env::fresh("steer-idle");
+    let mut acp = Acp::spawn(
+        &[
+            "--model",
+            "m",
+            "--base-url",
+            &server.base_url,
+            "--workspace",
+            env.workspace.to_str().unwrap(),
+        ],
+        &env,
+    );
+    acp.initialize().await;
+    let new = acp.new_session(&env.workspace).await;
+    let session = new["result"]["sessionId"]
+        .as_str()
+        .expect("a session id")
+        .to_owned();
+    let steer = acp
+        .request(
+            "_radian/steer",
+            json!({
+                "sessionId": session,
+                "prompt": [{ "type": "text", "text": "NOT-TAKEN" }],
+            }),
+        )
+        .await;
+    assert_eq!(steer["result"], json!({ "taken": false }), "{steer}");
+    let path = env.sessions.join(format!("{session}.jsonl"));
+    assert!(
+        !std::fs::read_to_string(&path)
+            .unwrap()
+            .contains("NOT-TAKEN"),
+        "nothing is journaled"
+    );
+
+    let run = acp.prompt(&session, "hello", Decision::None).await;
+    assert_eq!(run.result()["stopReason"], "end_turn");
+    assert_eq!(run.result()["_meta"]["radian"]["text"], "plain answer");
+    assert!(
+        run.updates
+            .iter()
+            .all(|update| update["sessionUpdate"] != "user_message_chunk"),
+        "a prompt is not echoed: {:?}",
+        run.updates
+    );
+    // A steer after the turn is not taken either.
+    let after = acp
+        .request(
+            "_radian/steer",
+            json!({
+                "sessionId": session,
+                "prompt": [{ "type": "text", "text": "NOT-TAKEN" }],
+            }),
+        )
+        .await;
+    assert_eq!(after["result"], json!({ "taken": false }), "{after}");
+    assert!(
+        !std::fs::read_to_string(&path)
+            .unwrap()
+            .contains("NOT-TAKEN"),
+        "nothing is journaled"
+    );
+    let (code, stderr) = acp.finish().await;
+    assert_eq!(code, 0, "{stderr}");
+}
+
+/// ADR 0049 decision 12: a steer names this process's session; another id, or no session
+/// yet, is an invalid-parameters error.
+#[tokio::test]
+async fn a_steer_for_an_unknown_session_is_an_error() {
+    let server = MockServer::start(vec![]).await;
+    let env = Env::fresh("steer-unknown");
+    let mut acp = Acp::spawn(
+        &[
+            "--model",
+            "m",
+            "--base-url",
+            &server.base_url,
+            "--workspace",
+            env.workspace.to_str().unwrap(),
+        ],
+        &env,
+    );
+    acp.initialize().await;
+    let params = json!({
+        "sessionId": "nope",
+        "prompt": [{ "type": "text", "text": "x" }],
+    });
+    let before = acp.request("_radian/steer", params.clone()).await;
+    assert!(before["error"].is_object(), "no session yet: {before}");
+    acp.new_session(&env.workspace).await;
+    let unknown = acp.request("_radian/steer", params).await;
+    assert_eq!(unknown["error"]["code"], json!(-32602), "{unknown}");
+    assert!(
+        unknown["error"]["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("nope")),
+        "{unknown}"
+    );
+    let (code, stderr) = acp.finish().await;
+    assert_eq!(code, 0, "{stderr}");
+}
+
+/// ADR 0049 decision 12: `initialize` advertises the extension.
+#[tokio::test]
+async fn initialize_advertises_the_steer_capability() {
+    let env = Env::fresh("steer-capability");
+    let mut acp = Acp::spawn(&["--model", "m", "--base-url", "http://127.0.0.1:1"], &env);
+    let init = acp.initialize().await;
+    assert_eq!(
+        init["result"]["agentCapabilities"]["_meta"]["radian"]["steer"],
+        json!(true),
+        "{init}"
+    );
+    let (code, stderr) = acp.finish().await;
+    assert_eq!(code, 0, "{stderr}");
+}
+
 /// ADR 0049: one input line is at most `ACP_MAX_INPUT_LINE_BYTES`. A longer line is discarded
 /// as it is read and answered with a JSON-RPC parse error whose message names the limit, and
 /// the next line is served normally. The old reader held the whole line and reported it as

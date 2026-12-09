@@ -250,6 +250,8 @@ pub(crate) fn initialize_result() -> Value {
         "protocolVersion": PROTOCOL_VERSION,
         "agentCapabilities": {
             "loadSession": true,
+            // ADR 0049 decision 12: the `_radian/steer` extension request.
+            "_meta": { "radian": { "steer": true } },
             "promptCapabilities": {
                 "image": false,
                 "audio": false,

@@ -920,3 +920,17 @@ line restored afterwards.
 | exec-default-tools-M1 | `radian exec` passes `ToolSet::All` as its default instead of `ToolSet::Core` | ✅ 3 failed | `cmd_run::exec_mounts_the_core_set_by_default`, `cmd_run::a_user_skill_adds_the_skill_tool_to_the_core_set`, `cmd_run::a_headless_exec_mounts_no_orchestration_tools` |
 
 1/1 caught.
+
+## T-0023: `_radian/steer` (ADR 0049 decision 12)
+
+Each mutation made by hand, `cargo nextest run -p radian-exec --test acp`, restored afterwards.
+
+| # | Mutation | Caught by | Result |
+|---|---|---|---|
+| T-0023-M1 | `initialize` omits `agentCapabilities._meta.radian.steer` | `initialize_advertises_the_steer_capability` | ✅ failed |
+| T-0023-M2 | the steer is enqueued with `InputSource::System` instead of `User` | `a_steer_during_a_turn_reaches_the_model_after_the_tool_result` (journaled source) | ✅ failed |
+| T-0023-M3 | the idle check is dropped, so a steer with no turn running is enqueued and answered `taken: true` | `a_steer_with_no_turn_running_is_not_taken_and_journals_nothing` | ✅ failed |
+| T-0023-M4 | the sink does not stream the steered message as `user_message_chunk` | `a_steer_during_a_turn_reaches_the_model_after_the_tool_result` | ✅ failed |
+| T-0023-M5 | the steer id is not checked against the session id | `a_steer_for_an_unknown_session_is_an_error` | ✅ failed |
+
+5/5 caught, none equivalent.

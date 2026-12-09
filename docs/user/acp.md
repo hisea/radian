@@ -77,10 +77,11 @@ its transcript to the client. `initialize` advertises `loadSession: true`.
 
 | Method | What happens |
 |---|---|
-| `initialize` | Negotiates protocol version 1 and advertises `loadSession: true`. |
+| `initialize` | Negotiates protocol version 1 and advertises `loadSession: true`, and `agentCapabilities._meta.radian.steer: true` (see [a message while a turn runs](#a-message-while-a-turn-runs)). |
 | `session/new` | Creates (or, with `--resume`, continues) the one session; see above. |
 | `session/load` | Opens an existing session by id, replays its transcript as updates, and continues it; see above. |
 | `session/prompt` | Sends the prompt's text as a user message (a resource link becomes a text line) and answers once the end of **its own** turn is written to the session file. |
+| `_radian/steer` | An extension: hands a user message to the turn that is running; see [a message while a turn runs](#a-message-while-a-turn-runs). |
 | `session/cancel` | Interrupts the running turn, like ESC in the full-screen interface; the journal keeps the interrupted prefix. |
 | `session/request_permission` | Sent by radian for every approval and every `ask_user` question. |
 | `session/update` | Sent by radian for the live turn and for a `session/load` replay; see below. |
@@ -93,7 +94,7 @@ happens. The answer waits for the driver to journal the turn end, so a client th
 session file right after the response already sees it. The turn is the one that took the prompt's
 message: a background job's completion notice can wake a turn of its own before that turn runs,
 and the wake turn's end answers nothing — the prompt keeps waiting for its own turn's answer. A
-second prompt while a turn runs is refused. The response's `_meta.radian`
+second `session/prompt` while a turn runs is refused; `_radian/steer` is the way to send a message then. The response's `_meta.radian`
 carries what ACP has no field for:
 
 | Field | Meaning |
@@ -105,6 +106,31 @@ carries what ACP has no field for:
 
 A client that does not read `_meta` ignores it.
 
+## A message while a turn runs
+
+`_radian/steer` is an extension request; the Agent Client Protocol has no standard one, and a
+standard client never sends it. A client reads `agentCapabilities._meta.radian.steer` in the
+`initialize` result (`true` when this radian has it; absent otherwise) before it relies on it.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `sessionId` | string | This process's session id. Another id is an invalid-parameters error, as is a request before `session/new` or `session/load`. |
+| `prompt` | array of content blocks | The same blocks `session/prompt` takes: text, and resource links as a text line. Any other block is an invalid-parameters error. |
+
+The answer is `{ "taken": true }` or `{ "taken": false }`:
+
+- `taken: true`: a turn was running (a prompt's turn or a wake turn). The message is journaled as
+  a user message, exactly like a prompt's, and reaches the model in that turn after the tool calls
+  already running, the way a message typed in the full-screen interface during a turn does. It is
+  streamed as a `user_message_chunk` update and a `session/load` replays it. The running
+  `session/prompt` still gets one answer, for the whole turn. If the turn ended before the message
+  was taken in, the message opens the next turn instead.
+- `taken: false`: no turn is running. Nothing is enqueued or journaled; send an ordinary
+  `session/prompt`.
+
+A steer that arrives while a `session/request_permission` waits is taken and delivered after that
+request is answered; it does not answer the request.
+
 ## Updates
 
 `session/update` carries the live events of a turn, and the replayed transcript of a
@@ -113,7 +139,7 @@ resume it.
 
 - `agent_message_chunk`: streamed answer text.
 - `agent_thought_chunk`: streamed reasoning.
-- `user_message_chunk`: a user message, in a replayed transcript.
+- `user_message_chunk`: a user message, in a replayed transcript, and a message taken by `_radian/steer` during a turn. A `session/prompt` message is not echoed.
 - `tool_call`: a tool call started, with its id, title, kind, status, locations and raw input.
 - `tool_call_update`: a tool finished, with its status and raw output.
 - `usage_update`: the provider's reported usage and the context window, when the window is
