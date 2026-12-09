@@ -20,6 +20,7 @@ Status: accepted
 - **Deterministic**: the same skill set (same files, same order) must produce a byte-identical section.
 - **Bodies do not stay resident**: only a call reads them. A `/skill:` expanded user message counts as a normal message under `B` and compaction.
 - This section computes once per process (ADR 0036 invariance).
+- A session that does not mount the `skill` tool (ADR 0043 §4) gets no section: the section's instruction would name a tool the model cannot call.
 
 ### S3 Call: one built-in tool plus `/skill:`
 
