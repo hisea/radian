@@ -195,8 +195,13 @@ pub(crate) struct AcpEvents {
     /// Ids of the messages `_radian/steer` enqueued and the transcript has not yet appended:
     /// each is streamed once as a `user_message_chunk` (ADR 0049 decision 12). A
     /// `session/prompt` message is never in it, so a prompt is never echoed.
-    steered: Mutex<HashSet<MessageId>>,
+    steered: SteeredIds,
 }
+
+/// The ids of steered messages awaiting their transcript append, shared by the live sink
+/// (which removes an id when it streams the append) and the runtime sink (which removes the ids
+/// of a finished turn that claimed them but never appended them, e.g. a cancelled turn).
+pub(crate) type SteeredIds = Arc<Mutex<HashSet<MessageId>>>;
 
 impl AcpEvents {
     pub(crate) fn new(
@@ -205,6 +210,7 @@ impl AcpEvents {
         workspace: PathBuf,
         window: Option<u64>,
         ledger: Arc<TurnLedger>,
+        steered: SteeredIds,
     ) -> Self {
         Self {
             out,
@@ -214,7 +220,7 @@ impl AcpEvents {
             busy: AtomicBool::new(false),
             ledger,
             tool_calls: Mutex::new(HashMap::new()),
-            steered: Mutex::new(HashSet::new()),
+            steered,
         }
     }
 
@@ -368,11 +374,16 @@ impl EventSink for AcpEvents {
 pub(crate) struct AcpRuntimeEvents {
     secrets: Vec<String>,
     ledger: Arc<TurnLedger>,
+    steered: SteeredIds,
 }
 
 impl AcpRuntimeEvents {
-    pub(crate) fn new(secrets: Vec<String>, ledger: Arc<TurnLedger>) -> Self {
-        Self { secrets, ledger }
+    pub(crate) fn new(secrets: Vec<String>, ledger: Arc<TurnLedger>, steered: SteeredIds) -> Self {
+        Self {
+            secrets,
+            ledger,
+            steered,
+        }
     }
 
     /// The turn ledger the prompt driver waits on.
@@ -383,6 +394,15 @@ impl AcpRuntimeEvents {
 
 impl radian_runtime::RuntimeEvents for AcpRuntimeEvents {
     fn on_runtime_event(&self, event: &radian_session::RuntimeEvent) {
+        if let radian_session::RuntimeEvent::TurnFinished { turn_id, .. } = event {
+            // A steer the turn claimed is appended before the turn ends, so one still waiting
+            // here was never appended (cancelled or failed turn): forget it. A steer no turn
+            // has claimed yet stays, for the turn that will.
+            self.steered
+                .lock()
+                .unwrap()
+                .retain(|id| self.ledger.turn_for(id).as_deref() != Some(turn_id.as_str()));
+        }
         if let radian_session::RuntimeEvent::TurnFailed { turn_id, message } = event {
             // `TurnFailed` is not the turn end: the driver journals it, then `TurnFinished`
             // with the failed outcome, and the answer must wait for that record. Keeping it
@@ -404,6 +424,7 @@ pub(crate) fn events(
     secrets: Vec<String>,
 ) -> (Arc<AcpEvents>, Arc<AcpRuntimeEvents>) {
     let ledger = Arc::new(TurnLedger::new());
+    let steered = SteeredIds::default();
     (
         Arc::new(AcpEvents::new(
             out,
@@ -411,14 +432,15 @@ pub(crate) fn events(
             workspace,
             window,
             Arc::clone(&ledger),
+            Arc::clone(&steered),
         )),
-        Arc::new(AcpRuntimeEvents::new(secrets, ledger)),
+        Arc::new(AcpRuntimeEvents::new(secrets, ledger, steered)),
     )
 }
 
 #[cfg(test)]
 mod tests {
-    use super::TurnLedger;
+    use super::{AcpRuntimeEvents, SteeredIds, TurnLedger};
 
     /// ADR 0049: `_meta.radian.error` belongs to the turn that failed. Once the prompt's
     /// `TurnFinished` has woken the answer task, the driver can run and fail a later wake turn
@@ -454,5 +476,36 @@ mod tests {
         assert_eq!(ledger.retries("t-1"), 2);
         assert_eq!(ledger.retries("t-2"), 0);
         assert_eq!(ledger.retries("t-3"), 0);
+    }
+
+    /// A turn's end forgets the steers it claimed but never appended (a cancelled turn); a steer
+    /// no turn has claimed yet is kept for the turn that will.
+    #[test]
+    fn a_finished_turn_forgets_its_unappended_steers_and_keeps_unclaimed_ones() {
+        use radian_core::MessageId;
+        use radian_runtime::RuntimeEvents;
+        use radian_session::{RuntimeEvent, TurnOutcome};
+        use std::sync::Arc;
+
+        let ledger = Arc::new(TurnLedger::new());
+        let steered = SteeredIds::default();
+        let sink = AcpRuntimeEvents::new(Vec::new(), Arc::clone(&ledger), Arc::clone(&steered));
+        let claimed = MessageId("claimed".to_owned());
+        let waiting = MessageId("waiting".to_owned());
+        steered.lock().unwrap().insert(claimed.clone());
+        steered.lock().unwrap().insert(waiting.clone());
+        sink.on_runtime_event(&RuntimeEvent::InputClaimed {
+            message_ids: vec![claimed.clone()],
+            turn_id: "t-1".to_owned(),
+        });
+        sink.on_runtime_event(&RuntimeEvent::TurnFinished {
+            turn_id: "t-1".to_owned(),
+            outcome: TurnOutcome::Cancelled,
+            reason: None,
+            stop_reason: None,
+        });
+        let left = steered.lock().unwrap();
+        assert!(!left.contains(&claimed));
+        assert!(left.contains(&waiting));
     }
 }
