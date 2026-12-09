@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex};
 /// replaces it.
 ///
 /// Layer 1 is byte-stable for every session, so it is not built from `ToolPresence`
-/// (ADR 0043 §4): it says "the file tools" and "the shell" in prose and names no tool by a
+/// (ADR 0043 §4): it says "the shell" in prose and names no tool by a
 /// backticked identifier. A session that mounts no `shell` therefore reads no dangling tool
 /// name here; the per-tool descriptions carry the mounted-only rule. Keeping this layer
 /// dynamic would break the cached prefix, so generic words are the intended answer, not an
@@ -222,9 +222,10 @@ fn utc_date() -> String {
     format!("{y:04}-{m:02}-{d:02}")
 }
 
-/// `$SHELL`, or `sh`.
-fn shell() -> String {
-    std::env::var("SHELL").unwrap_or_else(|_| "sh".to_owned())
+/// The program the `shell` tool runs a command with (ADR 0037 decision 11), so the fact
+/// and the tool agree. The user's login shell (`$SHELL`) runs nothing here and is not read.
+fn shell() -> &'static str {
+    radian_coding::shell_program()
 }
 
 /// The git branch and whether the working tree has changes, when `cwd` is in a repository.
@@ -384,7 +385,12 @@ mod tests {
     fn the_builtin_default_role_carries_its_rules() {
         // Each rule the backlog names is present verbatim enough to assert on.
         assert!(DEFAULT_ROLE.contains("You are radian, a coding agent"));
-        assert!(DEFAULT_ROLE.contains("Use the file tools, not the shell"));
+        assert!(DEFAULT_ROLE.contains("Use the tool that finishes the work in the fewest steps"));
+        assert!(DEFAULT_ROLE.contains("one shell command can do more than one thing"));
+        // The old rule sent every read and search to a file tool and forbade joined
+        // commands; it cost model calls and must not come back.
+        assert!(!DEFAULT_ROLE.contains("not the shell"));
+        assert!(!DEFAULT_ROLE.contains("Do not join"));
         assert!(DEFAULT_ROLE.contains("Send independent tool calls in the same reply"));
         assert!(DEFAULT_ROLE.contains("Do only the task that the user gives"));
         assert!(DEFAULT_ROLE.contains("do not try to go around the refusal"));
@@ -396,7 +402,7 @@ mod tests {
     }
 
     /// ADR 0036 and ADR 0043 §4: layer 1 is the same for every session, so it never names a
-    /// tool by its identifier. The generic words ("the file tools", "the shell") stay; a
+    /// tool by its identifier. The generic words ("the shell") stay; a
     /// backticked tool name would point a restricted `--tools` session at a tool that is not
     /// mounted. See the [`DEFAULT_ROLE`] comment for why the layer stays static.
     #[test]
@@ -470,6 +476,8 @@ mod tests {
         assert!(text.contains("model: m-1"));
         assert!(text.contains("os: "));
         assert!(text.contains("date: "));
+        // The fact names the program the `shell` tool runs, not the user's login shell.
+        assert!(text.contains(&format!("shell: {}\n", radian_coding::shell_program())));
         // The date has no time component.
         let date = text
             .lines()

@@ -12,6 +12,34 @@ A workspace path is a relative path, or an absolute path inside the workspace;
 see `permissions` for the exact rule.
 `shell` and `job` exist only when the session has a sandbox.
 
+## The tool set
+
+Radian has eleven built-in tools: `read`, `write`, `patch`, `glob`, `grep`, `shell`, `job`, `ask_user`, `skill`, `subagent` and `goal`.
+A session mounts a set of them.
+A tool outside the set does not exist for the model: its schema is not sent, and a call to it is an unknown tool.
+
+| Command | Set when `--tools` is absent |
+|---|---|
+| `radian` (the full-screen interface) | `all`. It has no `--tools` flag. |
+| `radian acp` | `all` |
+| `radian exec` | `core` |
+
+`--tools` on `radian exec` and `radian acp` takes one of three values:
+
+| Value | The set |
+|---|---|
+| `all` | Every built-in tool. |
+| `core` | `read`, `write`, `patch`, `shell`, `job` and `ask_user`. `skill` joins the set when you have a skill of your own: a user, extra-path or project skill. The built-in skills alone do not add it. |
+| `NAME,...` | Exactly the named tools, separated by commas. A name that is not one of the eleven stops startup with exit code 2 and a line that lists the eleven. |
+
+The flag is read once at startup, and the set does not change during the session.
+Inside the set each tool keeps its own condition: the file tools need a workspace, `shell` and `job` need a sandbox, `ask_user` needs a person who can answer (never under `radian exec`), `skill` needs a discovered skill, and `subagent` is never mounted in a helper session.
+A session that does not mount `skill` gets no skills section in its system prompt.
+MCP tools are not part of the set; the configured servers decide them.
+
+Under `core` the model searches with `shell` commands such as `grep` and `find`.
+Start `radian exec --tools all` to give a headless run the search tools, `subagent` and `goal`.
+
 ## `read`
 
 `read` opens one path:

@@ -234,6 +234,44 @@ async fn sh(tools: &CodingTools, script: &str) -> (bool, String) {
     (exit == json!(0), output_text(&output))
 }
 
+/// ADR 0037 decision 11: where `/bin/bash` is a file the command runs in bash, so a bash
+/// construct works; elsewhere the command runs in `/bin/sh`. The tool says which.
+#[tokio::test]
+async fn a_command_runs_in_the_shell_the_description_names() {
+    let dir = TempDir::new("shell-program");
+    let root = dir.file("ws");
+    std::fs::create_dir_all(&root).unwrap();
+    let tools = transparent_tools(&root);
+    let program = radian_coding::shell_program();
+    let session = tools.open_session().await.expect("open session");
+    let shell = spec_named(session.tool_specs(), "shell");
+    assert!(
+        shell
+            .description
+            .starts_with(&format!("Run a shell command with `{program} -c`.")),
+        "{}",
+        shell.description
+    );
+    assert_eq!(
+        shell.input_schema["properties"]["command"]["description"].as_str(),
+        Some("Command to run.")
+    );
+    // `$0` is the program the command was started with, on every shell.
+    let (ok, text) = sh(&tools, "echo \"shell=$0\"").await;
+    assert!(ok && text.contains(&format!("shell={program}")), "{text}");
+    if std::path::Path::new("/bin/bash").is_file() {
+        assert_eq!(program, "/bin/bash");
+        // `[[ ]]`, an array and the `time` keyword are bash, not POSIX `sh` (dash has none).
+        let (ok, text) = sh(&tools, "a=(x y); [[ ${a[1]} == y ]] && time true").await;
+        assert!(ok, "{text}");
+        assert!(text.contains("real"), "{text}");
+    } else {
+        assert_eq!(program, "/bin/sh");
+        let (ok, text) = sh(&tools, "echo plain").await;
+        assert!(ok && text.contains("plain"), "{text}");
+    }
+}
+
 #[tokio::test]
 async fn workspace_write_confines_the_shell() {
     let dir = TempDir::new("shell-confine");
@@ -1030,10 +1068,10 @@ async fn an_unsandboxed_shell_requires_an_explicit_sandbox() {
         "the description must not hide the lack of confinement: {}",
         spec.description
     );
-    // ADR 0043: no sandbox is the built-in default now, and the description says so instead
-    // of claiming the user chose it.
+    // The description names the tier and nothing about how it was chosen: what no sandbox
+    // means, and that it is the default, are the `<runtime>` layer's facts (ADR 0036).
     assert!(
-        spec.description.contains("built-in default"),
+        !spec.description.contains("chose") && !spec.description.contains("default"),
         "{}",
         spec.description
     );
@@ -1052,14 +1090,11 @@ async fn an_unsandboxed_shell_requires_an_explicit_sandbox() {
     );
 }
 
-/// Dogfooding D10: the model used `shell` (`cat -n`, `sed -n`) for 101 of 111 calls and `read`
-/// 3 times, filling the context with uncapped dumps. A later session (2026-10-15) sent 38 reads
-/// and searches through `shell` although `read`/`grep`/`glob` exist. The description steers
-/// file reading and directory listing to `read` and searching to `grep`/`glob`, and says why
-/// (`shell` runs alone; the read-only tools run in parallel), in the enforced mode and in the
-/// unsandboxed one.
+/// ADR 0037 decision 4: the `shell` description says what the tool does and gives no advice
+/// on when to use another tool, in both tiers and for the full tool set. The role prose owns
+/// that advice (ADR 0036), and a second copy here that disagreed with it cost model calls.
 #[tokio::test]
-async fn the_shell_description_points_file_reading_and_searching_at_the_read_only_tools() {
+async fn the_shell_description_gives_no_advice_about_other_tools() {
     let dir = TempDir::new("shell-spec-d10");
     let root = dir.file("ws");
     std::fs::create_dir_all(&root).unwrap();
@@ -1072,23 +1107,41 @@ async fn the_shell_description_points_file_reading_and_searching_at_the_read_onl
     .flatten()
     {
         let session = tools.open_session().await.unwrap();
+        let names: Vec<&str> = session
+            .tool_specs()
+            .iter()
+            .map(|spec| spec.name.as_str())
+            .collect();
+        for mounted in ["read", "grep", "glob"] {
+            assert!(names.contains(&mounted), "{names:?}");
+        }
         let spec = session
             .tool_specs()
             .iter()
             .find(|spec| spec.name == "shell")
             .expect("shell is advertised with a sandbox");
-        for wanted in [
-            "Use `read` to read and list files",
-            "Use `grep` and `glob` to search files",
-            "They run in parallel",
+        for gone in [
+            "`read`",
+            "`grep`",
+            "`glob`",
+            "`cat`",
+            "`find`",
+            "Do not use",
+            "run in parallel",
             "`shell` runs alone",
         ] {
             assert!(
-                spec.description.contains(wanted),
-                "{wanted:?} is missing from {}",
+                !spec.description.contains(gone),
+                "{gone:?} must be gone from {}",
                 spec.description
             );
         }
+        assert!(
+            spec.description
+                .contains("Returns the exit code, stdout and stderr."),
+            "{}",
+            spec.description
+        );
         checked += 1;
     }
     assert!(checked >= 1, "no shell was built to check");
@@ -1117,11 +1170,8 @@ async fn the_shell_description_states_the_timing_numbers_and_the_process_group()
         .expect("shell is advertised with a sandbox");
     for wanted in [
         "kills the whole process group",
-        "never moves to the background on its own",
-        "only with an explicit `background: true`",
-        "`grep` and `glob` report truncation",
-        "They use less context",
-        "They run in parallel",
+        "Returns the exit code, stdout and stderr",
+        "Output is capped per stream",
     ] {
         assert!(
             spec.description.contains(wanted),
@@ -1132,6 +1182,9 @@ async fn the_shell_description_states_the_timing_numbers_and_the_process_group()
     for gone in [
         "kills the whole session",
         "they report truncation",
+        // The background rule lives in the `background` field only.
+        "never moves to the background on its own",
+        "background: true",
         "(ADR 0043)",
         "--profile workspace",
         // The per-parameter numbers below live in the schema fields, not the description.
@@ -1243,14 +1296,12 @@ async fn the_full_set_keeps_the_shell_description_byte_for_byte() {
     );
     assert_eq!(
         shell.description,
-        "Run a shell command with `/bin/sh -c`. The command runs with no sandbox (`full`). \
-         It can read and write all files that you can. The network is on. This is the \
-         built-in default. Use `read` to read and list files. Use `grep` and `glob` to \
-         search files. Do not use `cat`, `sed`, `ls`, or `find` through `shell`. `grep` and \
-         `glob` report truncation. They use less context. They run in parallel. `shell` runs \
-         alone. A timeout or a cancellation kills the whole process group. A foreground \
-         command never moves to the background on its own: background happens only with an \
-         explicit `background: true`.",
+        format!(
+            "Run a shell command with `{} -c`. The command runs with no sandbox (`full`). \
+             Returns the exit code, stdout and stderr. Output is capped per stream. A timeout \
+             or a cancellation kills the whole process group.",
+            radian_coding::shell_program()
+        ),
         "the full set's shell description must stay byte-identical"
     );
     assert_eq!(
@@ -1280,8 +1331,7 @@ async fn the_full_set_keeps_the_shell_description_byte_for_byte() {
 }
 
 /// The Terminal-Bench arm: `read,write,patch,shell` has no `grep`, `glob` or `job`. The shell
-/// description keeps the `read` advice and names none of the absent tools; the `background`
-/// field stops naming `job`.
+/// description names no other tool; the `background` field stops naming `job`.
 #[tokio::test]
 async fn a_read_write_patch_shell_set_names_no_search_or_job_tool() {
     let dir = TempDir::new("shell-spec-4tools");
@@ -1308,18 +1358,10 @@ async fn a_read_write_patch_shell_set_names_no_search_or_job_tool() {
         );
     }
     assert!(
-        shell
-            .description
-            .contains("Use `read` to read and list files")
-    );
-    assert!(
-        shell
-            .description
-            .contains("Do not use `cat`, `sed`, or `ls` through `shell`"),
-        "the `read` part keeps its own prohibition: {}",
+        !shell.description.contains("`read`"),
+        "{}",
         shell.description
     );
-    assert!(shell.description.contains("`shell` runs alone"));
     assert!(shell.description.contains("kills the whole process group"));
     let background = shell.input_schema["properties"]["background"]["description"]
         .as_str()
@@ -1378,84 +1420,29 @@ async fn shell_alone_keeps_only_its_own_rules() {
             shell.description
         );
     }
-    assert!(shell.description.contains("`shell` runs alone"));
-    assert!(
-        shell
-            .description
-            .contains("never moves to the background on its own")
-    );
+    assert!(shell.description.contains("runs with no sandbox"));
+    assert!(shell.description.contains("kills the whole process group"));
 }
 
-/// `grep` without `glob`: the `grep` advice and the `grep`-through-`shell` prohibition, no
-/// `glob` and no `find`; `glob` without `grep` is the mirror.
+/// The `shell` description does not depend on which other tools are mounted: it names none
+/// of them (ADR 0037 decision 4), so every set reads the full set's text.
 #[tokio::test]
-async fn one_search_tool_names_only_itself() {
+async fn the_shell_description_is_the_same_in_every_tool_set() {
     let dir = TempDir::new("shell-spec-search");
     let root = dir.file("ws");
     std::fs::create_dir_all(&root).unwrap();
     let tools = transparent_tools(&root);
-
-    let grep = spec_named(
-        &restricted_specs(&tools, &["read", "grep", "shell"]).await,
-        "shell",
-    );
-    assert!(grep.description.contains("Use `grep` to search files"));
-    assert!(
-        grep.description
-            .contains("Do not use `cat`, `sed`, `ls`, or `grep` through `shell`"),
-        "{}",
-        grep.description
-    );
-    assert!(
-        grep.description
-            .contains("`grep` reports truncation. It uses less context. It runs in parallel."),
-        "{}",
-        grep.description
-    );
-    for absent in ["`glob`", "`find`"] {
-        assert!(!grep.description.contains(absent), "{}", grep.description);
+    let session = tools.open_session().await.unwrap();
+    let full = spec_named(session.tool_specs(), "shell");
+    for set in [
+        &["read", "grep", "shell"][..],
+        &["read", "glob", "shell"],
+        &["grep", "shell"],
+        &["shell"],
+    ] {
+        let shell = spec_named(&restricted_specs(&tools, set).await, "shell");
+        assert_eq!(shell.description, full.description, "{set:?}");
     }
-
-    let glob = spec_named(
-        &restricted_specs(&tools, &["read", "glob", "shell"]).await,
-        "shell",
-    );
-    assert!(glob.description.contains("Use `glob` to search files"));
-    assert!(
-        glob.description
-            .contains("Do not use `cat`, `sed`, `ls`, or `find` through `shell`"),
-        "{}",
-        glob.description
-    );
-    assert!(
-        glob.description
-            .contains("`glob` reports truncation. It uses less context. It runs in parallel."),
-        "{}",
-        glob.description
-    );
-    for absent in ["`grep`", "or `grep`"] {
-        assert!(!glob.description.contains(absent), "{}", glob.description);
-    }
-
-    // Without `read`, the prohibition names only the search tool it belongs to.
-    let bare_grep = spec_named(&restricted_specs(&tools, &["grep", "shell"]).await, "shell");
-    assert!(
-        bare_grep
-            .description
-            .contains("Do not use `grep` through `shell`."),
-        "{}",
-        bare_grep.description
-    );
-    assert!(
-        !bare_grep.description.contains("`cat`"),
-        "{}",
-        bare_grep.description
-    );
-    assert!(
-        !bare_grep.description.contains("`ls`"),
-        "{}",
-        bare_grep.description
-    );
 }
 
 /// ADR 0043 §4: `read` names `patch` only when `patch` is mounted (the `explore` child's

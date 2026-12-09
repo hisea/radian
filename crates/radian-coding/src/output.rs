@@ -347,24 +347,21 @@ pub(crate) fn file_properties() -> serde_json::Value {
         "from_line": {
             "type": "integer",
             "minimum": 1,
-            "description": "First output-file line to return (1-based). Use it with \
-                            `max_lines` to page."
+            "description": "First output line to return (1-based)."
         },
         "max_lines": {
             "type": "integer",
             "minimum": 1,
-            "description": "Maximum full-file lines to return from `from_line`."
+            "description": "Maximum lines to return from `from_line`."
         },
         "tail_lines": {
             "type": "integer",
             "minimum": 1,
-            "description": "Return the last N lines of the output file. The result names \
-                            the total line count."
+            "description": "Return the last N output lines."
         },
         "pattern": {
             "type": "string",
-            "description": "Return only output-file lines that match this Rust regex. \
-                            Lines are numbered and capped."
+            "description": "Return only output lines that match this Rust regex."
         }
     })
 }

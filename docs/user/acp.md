@@ -23,7 +23,8 @@ authentication method in this version.
 
 `radian acp` accepts the conversation flags of [`radian exec`](cli.md#radian-exec-the-headless-command) with the
 same names, values and defaults. Use that page for every one of them; this page does not
-repeat their meaning.
+repeat their meaning. One default differs: without `--tools`, `radian acp` mounts every
+built-in tool (`all`), and `radian exec` mounts the core set.
 
 The line-prompt and print-and-exit inputs are **absent**: `-p`/`--prompt`, `--image`,
 `--output`, `--yes`, `--list`, `--export`, `--search`, `--fork`, `--at`, `--format`,

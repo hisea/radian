@@ -44,17 +44,15 @@ pub(crate) fn schema() -> serde_json::Value {
             },
             "offset": {
                 "type": "integer",
-                "description": "First line to read (1-based). Default: 1. Negative counts from the end. \
-                                Set it to the first line of a located range. Ignored for an image."
+                "description": "First line to read (1-based). Default: 1. Negative counts from the end."
             },
             "limit": {
                 "type": "integer",
                 "description": format!(
                     "Maximum lines to read; at least 1 for text and directory \
-                     reads. Set it to cover the located range, not the whole file. For \
-                     a directory, it caps entries instead. Default: {} lines for a \
-                     file, {} entries for a directory. Maximum: {} entries for a \
-                     directory. Ignored for an image.",
+                     reads. For a directory, it caps entries instead. Default: {} lines \
+                     for a file, {} entries for a directory. Maximum: {} entries for a \
+                     directory.",
                     limits.default_read_lines, limits.default_list_entries, limits.max_list_entries
                 )
             }

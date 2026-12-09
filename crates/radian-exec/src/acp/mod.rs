@@ -540,6 +540,7 @@ async fn open_session_request(
             extra_mcp: mcp,
             trust_interactive: false,
             trust_lines: None,
+            default_tools: radian_host::ToolSet::All,
         },
     )
     .await;

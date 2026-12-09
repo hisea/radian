@@ -107,7 +107,7 @@ fn schema_with(job: bool) -> serde_json::Value {
         "properties": {
             "command": {
                 "type": "string",
-                "description": "Command to run. The tool passes it to `/bin/sh -c`."
+                "description": "Command to run."
             },
             "timeout_secs": {
                 "type": "integer",
@@ -118,9 +118,7 @@ fn schema_with(job: bool) -> serde_json::Value {
             },
             "cwd": {
                 "type": "string",
-                "description": "Directory to run in. Use a workspace-relative path, or an \
-                                absolute path inside the workspace. Default: the workspace root. \
-                                The tool refuses `..` and symlinks out of the workspace."
+                "description": "Directory to run in. Default: the workspace root."
             },
             "max_output_bytes": {
                 "type": "integer",
@@ -149,9 +147,8 @@ fn schema_with(job: bool) -> serde_json::Value {
 
 /// The `shell` spec for `mode`. The description names the enforcement level, because the
 /// model (and a human reading a transcript) must be able to tell a confined run from an
-/// unsandboxed one. It also names only the file and job tools that `presence` says are
-/// mounted (ADR 0043 §4): a restricted set (the hidden `--tools` list) never points the model
-/// at `read`, `grep`, `glob` or `job` when they are absent.
+/// unsandboxed one. It names no other tool (ADR 0037 decision 4); only the `background`
+/// parameter note names `job`, and only when `presence` says it is mounted (ADR 0043 §4).
 ///
 /// `git_writable` is the sandbox's **effective** answer for this session (ADR 0038 decision 4;
 /// [`radian_sandbox::Sandbox::git_writable_except_exec`]), not the policy's request: a general
@@ -175,81 +172,30 @@ pub(crate) fn spec(mode: SandboxMode, git_writable: bool, presence: ToolPresence
              for one call, set `outside_sandbox` and give `outside_sandbox_reason`. \
              The call needs approval."
         }
-        SandboxMode::FullAccess => {
-            "The command runs with no sandbox (`full`). It can read and write all \
-             files that you can. The network is on. This is the built-in default."
-        }
+        // The one fact a reader of the tool list must not miss. What no sandbox means is in
+        // the `<runtime>` layer (ADR 0036) and is not repeated here.
+        SandboxMode::FullAccess => "The command runs with no sandbox (`full`).",
     };
     ToolSpec {
         name: "shell".into(),
-        description: description(confinement, presence),
+        description: description(confinement),
         input_schema: spec_schema(mode, presence.job),
         // A shell command has side effects and is not safe to overlap with other calls.
         concurrency: ToolConcurrency::Exclusive,
     }
 }
 
-/// Joins a list for a prohibition sentence: ``a``, ``a`` or ``b``, ``a``, ``b``, or ``c``.
-fn join_or(items: &[&str]) -> String {
-    match items {
-        [] => String::new(),
-        [one] => (*one).to_owned(),
-        [first, second] => format!("{first} or {second}"),
-        _ => {
-            let (last, rest) = items.split_last().expect("non-empty");
-            format!("{}, or {last}", rest.join(", "))
-        }
-    }
-}
-
-/// The `shell` description for the mounted tools. The full set reproduces today's text byte
-/// for byte (ADR 0037 pins its size); a reduced set drops the advice about absent tools.
-fn description(confinement: &str, presence: ToolPresence) -> String {
-    let mut out = format!("Run a shell command with `/bin/sh -c`. {confinement}");
-    if presence.read {
-        out.push_str(" Use `read` to read and list files.");
-    }
-    match (presence.grep, presence.glob) {
-        (true, true) => out.push_str(" Use `grep` and `glob` to search files."),
-        (true, false) => out.push_str(" Use `grep` to search files."),
-        (false, true) => out.push_str(" Use `glob` to search files."),
-        (false, false) => {}
-    }
-    // `cat`/`sed`/`ls` belong to `read`; `find` belongs to `glob`; a bare `grep` command is
-    // the search tool's shell equivalent only when `glob` is absent. The full set therefore
-    // keeps today's exact clause.
-    let mut forbidden = Vec::new();
-    if presence.read {
-        forbidden.extend(["`cat`", "`sed`", "`ls`"]);
-    }
-    if presence.grep && !presence.glob {
-        forbidden.push("`grep`");
-    }
-    if presence.glob {
-        forbidden.push("`find`");
-    }
-    if !forbidden.is_empty() {
-        out.push_str(&format!(
-            " Do not use {} through `shell`.",
-            join_or(&forbidden)
-        ));
-    }
-    match (presence.grep, presence.glob) {
-        (true, true) => out.push_str(
-            " `grep` and `glob` report truncation. They use less context. They run in parallel.",
-        ),
-        (true, false) => {
-            out.push_str(" `grep` reports truncation. It uses less context. It runs in parallel.")
-        }
-        (false, true) => {
-            out.push_str(" `glob` reports truncation. It uses less context. It runs in parallel.")
-        }
-        (false, false) => {}
-    }
+/// The `shell` description (ADR 0037 decision 4): the program, the tier's confinement, and
+/// what a call returns. It gives no advice on when to use another
+/// tool: the role prose owns that (ADR 0036).
+fn description(confinement: &str) -> String {
+    let mut out = format!(
+        "Run a shell command with `{} -c`. {confinement}",
+        shell_program()
+    );
     out.push_str(
-        " `shell` runs alone. A timeout or a cancellation kills the whole process group. A \
-         foreground command never moves to the background on its own: background happens only \
-         with an explicit `background: true`.",
+        " Returns the exit code, stdout and stderr. Output is capped per stream. A timeout or \
+         a cancellation kills the whole process group.",
     );
     out
 }
@@ -541,7 +487,29 @@ fn clamp_output(requested: Option<usize>, limits: &Limits) -> (usize, bool) {
     }
 }
 
-/// The sandboxed `/bin/sh -c` command for `command`, with the cwd set and (for a transparent
+/// The shell that runs a command when `/bin/bash` is not a file.
+const FALLBACK_SHELL: &str = "/bin/sh";
+/// The shell that runs a command when it is a file.
+const PREFERRED_SHELL: &str = "/bin/bash";
+
+/// The program that runs every `shell` command, background job and `!` command (ADR 0037
+/// decision 11): `/bin/bash` when that file exists, `/bin/sh` otherwise. The file is looked
+/// for once per process, so one session never changes shell.
+pub fn shell_program() -> &'static str {
+    static PROGRAM: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+    PROGRAM.get_or_init(|| pick_shell(|path| Path::new(path).is_file()))
+}
+
+/// [`shell_program`]'s choice, with the file check passed in.
+fn pick_shell(is_file: impl Fn(&str) -> bool) -> &'static str {
+    if is_file(PREFERRED_SHELL) {
+        PREFERRED_SHELL
+    } else {
+        FALLBACK_SHELL
+    }
+}
+
+/// The sandboxed shell command (`<shell> -c`, [`shell_program`]) for `command`, with the cwd set and (for a transparent
 /// backend) the environment filtered to the policy whitelist. Shared by the foreground
 /// executor and background jobs (ADR 0037): a job runs under exactly the same sandbox and
 /// environment rules as a foreground command.
@@ -557,7 +525,7 @@ pub(crate) fn sandboxed_command(
     harden_git: bool,
 ) -> Result<SandboxCommand, ToolFailure> {
     let mut process = sandbox
-        .command_str("/bin/sh", &["-c", command])
+        .command_str(shell_program(), &["-c", command])
         .map_err(|e| {
             fail(
                 "sandbox_unavailable",
@@ -600,7 +568,7 @@ fn unsandboxed_command(
     command: &str,
     harden_git: bool,
 ) -> Result<Command, ToolFailure> {
-    let mut process = Command::new("/bin/sh");
+    let mut process = Command::new(shell_program());
     process.arg("-c").arg(command);
     process.current_dir(cwd);
     process.env_clear();
@@ -1889,6 +1857,15 @@ fn status_signal(_status: Option<ExitStatus>) -> Option<i32> {
 mod tests {
     use super::*;
 
+    /// ADR 0037 decision 11: bash when `/bin/bash` is a file, `sh` otherwise.
+    #[test]
+    fn the_shell_is_bash_when_it_is_a_file_and_sh_otherwise() {
+        assert_eq!(pick_shell(|path| path == "/bin/bash"), "/bin/bash");
+        assert_eq!(pick_shell(|_| false), "/bin/sh");
+        // `/bin/sh` existing does not make it the choice while bash exists.
+        assert_eq!(pick_shell(|_| true), "/bin/bash");
+    }
+
     /// A reader that yields `total` identical bytes without allocating them.
     struct Repeating {
         remaining: usize,
@@ -1930,9 +1907,8 @@ mod tests {
         // ADR 0037 decision 4: the two definitions stay small enough for the cached prefix.
         // Compact `{"name","description","input_schema"}` JSON, UTF-8 bytes. Both
         // sandbox modes (the longest confinement text wins) and the one `job` tool.
-        // Re-measured 2026-10-20 (fix1 STE rewrite): `shell` is about 2.70 KB at most
-        // (the writable carve-out wording), `job` 1621 B — so the caps sit a little
-        // above those sizes.
+        // Measured 2026-12-08: `shell` is 1,805 B at most (the writable carve-out wording;
+        // 1,143 B in `full`), `job` 1,115 B, so the caps sit a little above those sizes.
         let size = |spec: &radian_core::ToolSpec| {
             serde_json::to_string(&serde_json::json!({
                 "name": spec.name,
@@ -1949,12 +1925,12 @@ mod tests {
         ] {
             let bytes = size(&spec(mode, git_writable, ToolPresence::ALL));
             assert!(
-                bytes <= 2730,
-                "shell ({mode:?}, git {git_writable}) is {bytes} B, over the 2,730 B cap"
+                bytes <= 1850,
+                "shell ({mode:?}, git {git_writable}) is {bytes} B, over the 1,850 B cap"
             );
         }
         let bytes = size(&crate::jobs::job_spec());
-        assert!(bytes <= 1660, "job is {bytes} B, over the 1,660 B cap");
+        assert!(bytes <= 1150, "job is {bytes} B, over the 1,150 B cap");
     }
 
     #[test]

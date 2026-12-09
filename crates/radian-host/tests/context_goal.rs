@@ -125,7 +125,7 @@ async fn open_inner(label: &str, scratch: &Path, resume: bool) -> Arc<LocalSessi
             skills_extra_paths: Vec::new(),
             skills_builtin: false,
             skills_disabled: Vec::new(),
-            tools_allow: None,
+            tool_set: radian_host::ToolSet::All,
             skills_allow: None,
             subtree_files: true,
             hooks: Default::default(),

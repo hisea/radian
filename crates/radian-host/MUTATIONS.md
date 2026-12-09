@@ -2345,3 +2345,37 @@ parse and warn once, never refuse. The mutation was applied to `src/config/mod.r
 | T-0010-M1 | `parse_control` no longer pushes `control` onto `skipped`, so the retired table is silently ignored with no warning | ✅ 1 failed (rc=101) | `config_fixtures::an_old_control_table_is_a_retired_key` |
 
 1/1 caught.
+
+## shell-bash: the `shell:` session fact names the tool's shell (ADR 0037 decision 11)
+
+The mutation was applied by hand to `src/prompt.rs` (`shell`) and restored afterwards.
+
+| # | Mutation | Result | Test that caught it |
+|---|---|---|---|
+| shell-bash-M1 | `shell()` returns a fixed `zsh` instead of `radian_coding::shell_program()` | ✅ 1 failed (rc=101) | `prompt::tests::the_session_layer_is_last_and_carries_the_facts` |
+
+1/1 caught.
+## exec-default-tools: the tool set (ADR 0043 §4)
+
+Each mutation was applied by hand, the named test run, and the line restored afterwards. The
+end-to-end tests ran after `cargo build -p radian-tui --bin radian`, so they exercised the
+mutated binary.
+
+| # | Mutation | Result | Test that caught it |
+|---|---|---|---|
+| exec-default-tools-M1 | `ToolSet::allow_list` adds `skill` to the core set for any skill (`.any(\|_\| true)`), a built-in one too | ✅ 1 failed | `tools::tests::the_core_set_mounts_skill_only_for_a_skill_the_user_placed` |
+| exec-default-tools-M2 | `ToolSet::parse` accepts a name outside the catalog | ✅ 1 failed | `tools::tests::a_tools_value_parses_to_a_set` |
+| exec-default-tools-M3 | `open_session` keeps the skills section when `skill` is not mounted (`skill_mounted` always true) | ✅ 2 failed | `radian-exec::cmd_run::exec_mounts_the_core_set_by_default`, `radian-exec::cmd_run::system_prompt_is_sent` |
+| exec-default-tools-M4 | `child_args` starts a `general` child with `--tools core` instead of `all` | ✅ 1 failed | `radian-exec::subagent::a_general_child_has_no_subagent_tool` (the child has no `grep`) |
+
+4/4 caught.
+
+## slim-tool-text: the role prose lets the shell read and search (ADR 0036)
+
+The mutation was applied by hand to `prompts/default.md` and restored afterwards.
+
+| # | Mutation | Result | Test that caught it |
+|---|---|---|---|
+| slim-tool-text-M1 | the first role rule goes back to "Use the file tools, not the shell, to read, search and change files." | ✅ 1 failed | `prompt::tests::the_builtin_default_role_carries_its_rules` |
+
+1/1 caught.

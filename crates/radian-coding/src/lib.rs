@@ -105,7 +105,8 @@ pub use jobs::{
 pub use provider::{CodingSession, CodingTools, CodingToolsError, Limits, ToolPresence};
 pub use read_roots::ReadRoots;
 pub use shell::{
-    UserBash, kill_session, own_session, run_user_bash, signal_session, stop_leader, wait_for_exit,
+    UserBash, kill_session, own_session, run_user_bash, shell_program, signal_session, stop_leader,
+    wait_for_exit,
 };
 pub use workspace::{WorkspaceError, WorkspaceRoot};
 

@@ -244,7 +244,7 @@ pub use startup::{
     provider_in_model_hint, session_dir, session_workspace,
 };
 pub use subagent::{MAX_CONCLUSION_CHARS, SubagentParts, SubagentSession, SubagentTools};
-pub use tools::{HostSession, HostTools, merge_tool_specs};
+pub use tools::{BUILT_IN_TOOLS, CORE_TOOLS, HostSession, HostTools, ToolSet, merge_tool_specs};
 pub use usage::{
     Remaining, USAGE_ITEM, UsageArgs, UsageFetcher, UsageSnapshot, UsageWindow,
     spawn_gated as spawn_usage_gated,

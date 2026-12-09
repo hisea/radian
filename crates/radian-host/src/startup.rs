@@ -336,9 +336,9 @@ pub struct LeadSetup {
     /// `subagent` (ADR 0043 decision 2): the host's launch parameters for a child `radian
     /// exec`. `None` leaves the tool unmounted.
     pub subagent: Option<SubagentParts>,
-    /// Only these built-in tools are mounted (`None` mounts every one the host has). The
-    /// hidden `--tools` flag of a derived session uses it; an ordinary session passes `None`.
-    pub tools_allow: Option<Vec<String>>,
+    /// Which built-in tools the session mounts (ADR 0043 §4): `radian` passes
+    /// [`ToolSet::All`], `radian exec` its `--tools` value or [`ToolSet::Core`].
+    pub tool_set: crate::ToolSet,
     /// The project-level hooks (`<workspace>/.radian/hooks.json`, ADR 0045 slice B), loaded
     /// once trust is resolved (untrusted means empty).
     pub project_hooks: crate::config::HooksConfig,
@@ -386,7 +386,7 @@ impl LeadSetup {
             skills_extra_paths: settings.skills_extra_paths,
             skills_builtin: settings.skills_builtin,
             skills_disabled: settings.skills_disabled,
-            tools_allow: self.tools_allow,
+            tool_set: self.tool_set,
             skills_allow: None,
             subtree_files: settings.subtree_files,
             hooks: settings.hooks,

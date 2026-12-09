@@ -1082,3 +1082,28 @@ arc workspace sandbox. M2 and M3 ran with
 | TK0280-M3 | `projects.jsonl` admitted: `DenySet::denies` returns `None` for a file named `projects.jsonl`, so the full-tier free path reads the registry | ✅ 1 failed (rc=100) | `radian-coding::memory_roots::credentials_and_the_registry_under_memory_are_denied_in_the_full_tier` (the second half: `read` of `projects.jsonl` succeeds) |
 | TK0280-M4 | `DenySet::allowing` re-resolves each root's stored canonical with `std::fs::canonicalize` instead of using it as opened, so a scope replaced by a link to the memory directory becomes the whole directory's exception | ✅ 1 failed (rc=100) | `deny::tests::a_scope_replaced_after_setup_does_not_except_the_memory_directory` (the swap excepted `memory/`, so `projects.jsonl` was read); `deny::tests::an_unavailable_scope_is_not_an_exception` and `memory_roots::an_unavailable_scope_is_not_a_root_and_does_not_except_the_memory_directory` cover the missing-scope half, which this mutation cannot widen because a scope that never opened is absent from `roots` |
 | shell-result-no-echo-M1 | the `shell` result text does not repeat the command: `report` pushes `$ {command}` at the start of the text again | ✅ 2 failed | `radian-coding::shell::the_result_text_does_not_repeat_the_command` (the text starts with `$ printf …` and holds the marker that is only in the command); `shell_git_hardening::trusted_shell_runs_the_user_pre_commit_hook` (the text no longer starts at `exit code: 0`) |
+
+## shell-bash: bash runs a command when it is a file (ADR 0037 decision 11)
+
+Each mutation was applied by hand to `src/shell.rs`, the named test run with
+`cargo test -p radian-coding`, and the line restored afterwards.
+
+| # | Mutation | Result | Test that caught it |
+|---|---|---|---|
+| shell-bash-M1 | `sandboxed_command` starts `/bin/sh` instead of `shell_program()` | ✅ 1 failed (rc=101) | `shell::a_command_runs_in_the_shell_the_description_names` (`$0` is `/bin/sh` while the description names `/bin/bash`) |
+| shell-bash-M2 | `pick_shell` never takes the preferred shell (`&& false` on the file check) | ✅ 1 failed (rc=101) | `shell::tests::the_shell_is_bash_when_it_is_a_file_and_sh_otherwise` |
+
+2/2 caught.
+
+## slim-tool-text: shorter tool definitions (ADR 0037 decision 4)
+
+Each mutation was applied by hand, the named test run with `cargo test -p radian-coding`,
+and the line restored afterwards.
+
+| # | Mutation | Result | Test that caught it |
+|---|---|---|---|
+| slim-tool-text-M1 | the `shell` description regains advice about another tool (``Use `read` to read and list files.``) | ✅ 2 failed | `shell::the_shell_description_gives_no_advice_about_other_tools`, `shell::the_full_set_keeps_the_shell_description_byte_for_byte` |
+| slim-tool-text-M2 | the `full` tier's `shell` description drops the no-sandbox sentence | ✅ 1 failed | `shell::an_unsandboxed_shell_requires_an_explicit_sandbox` |
+| slim-tool-text-M3 | the `job` description regains the signal-timing and finished-job sentences | ✅ 1 failed | `shell::tests::the_shell_and_job_specs_fit_the_prefix_budget` (over the 1,150 B cap) |
+
+3/3 caught.

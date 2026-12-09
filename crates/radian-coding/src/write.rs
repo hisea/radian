@@ -22,12 +22,11 @@ pub(crate) fn schema() -> serde_json::Value {
         "properties": {
             "path": {
                 "type": "string",
-                "description": "File to write. Use a workspace-relative path, an absolute path \
-                                inside the workspace."
+                "description": "File to write (relative or absolute)."
             },
             "content": {
                 "type": "string",
-                "description": "Bytes to write (UTF-8). The tool writes them exactly."
+                "description": "Content to write, exactly as given."
             }
         },
         "required": ["path", "content"],
@@ -38,10 +37,8 @@ pub(crate) fn schema() -> serde_json::Value {
 pub(crate) fn spec() -> ToolSpec {
     ToolSpec {
         name: "write".into(),
-        description: "Write `content` to a file. The call creates the file or overwrites \
-                      it. The call adds no trailing newline. Missing parent directories are \
-                      created. The call does not follow symlinks. The call refuses a hard-linked \
-                      destination."
+        description: "Create or overwrite a file. Missing parent directories are created. The \
+                      call adds no trailing newline."
             .into(),
         input_schema: schema(),
         concurrency: ToolConcurrency::Exclusive,

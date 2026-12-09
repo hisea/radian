@@ -38,7 +38,7 @@ The model owns **one** background tool: `job { id, op }`, `op` takes three value
 
 No `list` exists: job ids already live in model context. The human-facing list is the TUI inspector jobs page. `/jobs` opens it. `/tools`, `/mcp`, `/hooks` open their own pages. `/panel` returns to the last page. Left/right keys or Tab switch pages, up/down picks rows, Enter shows detail, Esc closes. Text form stays: `/jobs kill <id>`, `/jobs kill all`, and parameterized queries still print as notice output, scripts and herdr unaffected. The jobs page is read-only, its only write is `k` (one confirm, same path as `/jobs kill`). Ended background jobs and foreground kept entries read through `job` (decision 3a). `/jobs kill` on ended entries is a no-op.
 
-`shell` and `job` descriptions state each rule once, schema parameter notes never repeat descriptions. Explicit-background results carry one line "it notifies you on completion; never sleep or poll; with nothing else to do, end the answer". Both tools pin a byte cap by test on compact-JSON `{"name","description","input_schema"}` UTF-8 bytes. `shell` ≤ 2,730 B. `job` ≤ 1,660 B.
+`shell` and `job` descriptions state each rule once, schema parameter notes never repeat descriptions. The `shell` description holds three things only: the program (decision 11), the tier's confinement (in `full`, the one sentence that there is no sandbox), and what a call returns with the process-group kill rule. It gives no advice on when to use another tool and names none, so it is the same text in every tool set; that advice belongs to the role prose (ADR 0036), and a second copy in a tool description that disagrees with the role costs model calls. The rule that background happens only with `background: true` lives in the `background` parameter note. The `job` description leaves the signal timing and the finished-job case to the tool's results. Explicit-background results carry one line "it notifies you on completion; never sleep or poll; with nothing else to do, end the answer". Both tools pin a byte cap by test on compact-JSON `{"name","description","input_schema"}` UTF-8 bytes. `shell` ≤ 1,850 B. `job` ≤ 1,150 B.
 
 Removed names `job_output`, `job_list`, `job_kill`, `shell_output`, and similar stay deleted (ADR 0043 decision 3). Calls receive unknown-tool errors. No acceptance, no new-name hints. Tools only rename or delete directly, never set transition aliases.
 
@@ -80,6 +80,16 @@ Max **4** background jobs at once. A 5th start returns a tool error naming the c
 ### 10. `job` is the only read path
 
 `job` owns ring, deltas, `wait`, `[status]`. It resolves job id to session-private output files. `read` never reads those files (they sit outside the workspace, sandbox-denied), and never substitutes for job-history views. Tool descriptions state "use `job` for background output".
+
+### 11. One shell for every command
+
+Every `shell` command (foreground, background, and an approved `outside_sandbox` call) and every `!` and `!!` command (ADR 0033) runs as `/bin/bash -c <command>` when `/bin/bash` is a file, and as `/bin/sh -c <command>` otherwise. The process looks for the file once, so a session never changes shell. No flag, configuration key or environment variable chooses the shell; `SHELL` is not read.
+
+The reason is the command text a model writes: it writes bash (the `time` keyword, arrays, `[[ ]]`, `${var//a/b}`), and where `/bin/sh` is dash each such command fails once and costs a model call to rewrite.
+
+The model is told the program in two places that always agree, because both read the one function `radian_coding::shell_program`: the `shell` description's first sentence and the `shell:` fact of the `<session>` layer (ADR 0036).
+
+A hook command is not a model's command and stays `/bin/sh -c` (ADR 0045). The sandbox backends' own start-up probes stay `/bin/sh`.
 
 ## Constraints and Costs
 

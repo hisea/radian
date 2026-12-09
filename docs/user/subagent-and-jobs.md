@@ -22,8 +22,9 @@ tell it what to do and what to report.
 | `task` | yes | The helper's first input. |
 | `agent` | no | `explore` for read-only work, `general` for full work. Omit it (or pass `""`) to run `general`. Unknown values fail the call. |
 
+The `subagent` tool is in the `all` tool set, so `radian exec` mounts it only with `--tools all` or a list that names it ([the tool set](tools.md#the-tool-set)).
 The `explore` helper mounts only `read`, `glob` and `grep`. The `general`
-helper mounts the parent tools minus `subagent`: a helper never mounts
+helper mounts every built-in tool except `subagent`: a helper never mounts
 `subagent`, so helpers never nest. An `explore` child also skips the project
 MCP sources. `explore` fails when the session has no workspace: it needs the
 read tools rooted at one. A parent in automatic mode approves helper questions at once; a
@@ -118,8 +119,12 @@ the block draws dimmer so the exclusion reads. A second `!` while one runs
 is refused, and `esc` cancels the running command.
 
 Every command the `shell` tool runs, foreground or background, and every `!`
-or `!!` command, runs as `/bin/sh -c` in its own session, with an empty
-stdin and its output captured.
+or `!!` command, runs as `/bin/bash -c` in its own session, with an empty
+stdin and its output captured. On a machine with no `/bin/bash` file the
+command runs as `/bin/sh -c`. The model reads the program in use in the
+`shell` tool's description and in the `shell:` session fact. No setting
+changes it, and the `SHELL` environment variable is not read. A hook command
+is different: it always runs as `/bin/sh -c` ([hooks](hooks.md)).
 That has three consequences:
 
 - It has no controlling terminal, so a program that needs one fails: an
