@@ -14,7 +14,7 @@ radian owns one built-in base prompt (compiled into the binary). All interactive
 | 1 `<role>` | Identity and work style | One built-in `default`. `--system` overrides **only** this layer |
 | 2 `<project_instructions>` | Context files | Project |
 | 3 skills, goal | ADR 0025 / ADR 0047 blocks | Host |
-| 0b `<session>` (last, unoverridable, **volatile**) | cwd, date, OS and shell, git state (branch, uncommitted changes or not), model ID | Host generates from live state, **unoverridable** |
+| 0b `<session>` (last, unoverridable, **volatile**) | cwd, date, OS, the program the `shell` tool runs a command with (ADR 0037 decision 11; never the user's login shell), git state (branch, uncommitted changes or not), model ID | Host generates from live state, **unoverridable** |
 
 - Volatile facts sit **last** to protect prompt prefix cache. Front-loaded facts void the whole cache on directory change or past midnight. `--system` overrides only layer 1. 0a and 0b stay as-is.
 - The built-in role file is `crates/radian-host/prompts/default.md` (compiled in through `include_str!`). Only one general-session role exists now. No lead/task role layer exists (ADR 0043).

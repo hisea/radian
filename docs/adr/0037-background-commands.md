@@ -81,6 +81,16 @@ Max **4** background jobs at once. A 5th start returns a tool error naming the c
 
 `job` owns ring, deltas, `wait`, `[status]`. It resolves job id to session-private output files. `read` never reads those files (they sit outside the workspace, sandbox-denied), and never substitutes for job-history views. Tool descriptions state "use `job` for background output".
 
+### 11. One shell for every command
+
+Every `shell` command (foreground, background, and an approved `outside_sandbox` call) and every `!` and `!!` command (ADR 0033) runs as `/bin/bash -c <command>` when `/bin/bash` is a file, and as `/bin/sh -c <command>` otherwise. The process looks for the file once, so a session never changes shell. No flag, configuration key or environment variable chooses the shell; `SHELL` is not read.
+
+The reason is the command text a model writes: it writes bash (the `time` keyword, arrays, `[[ ]]`, `${var//a/b}`), and where `/bin/sh` is dash each such command fails once and costs a model call to rewrite.
+
+The model is told the program in three places that always agree, because all three read the one function `radian_coding::shell_program`: the `shell` description's first sentence, the `command` parameter note, and the `shell:` fact of the `<session>` layer (ADR 0036).
+
+A hook command is not a model's command and stays `/bin/sh -c` (ADR 0045). The sandbox backends' own start-up probes stay `/bin/sh`.
+
 ## Constraints and Costs
 
 - One background job costs one process group plus one output file plus one ring of memory. Caps and ring sizes are fixed.
