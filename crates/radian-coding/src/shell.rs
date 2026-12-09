@@ -107,7 +107,7 @@ fn schema_with(job: bool) -> serde_json::Value {
         "properties": {
             "command": {
                 "type": "string",
-                "description": format!("Command to run. The tool passes it to `{} -c`.", shell_program())
+                "description": "Command to run."
             },
             "timeout_secs": {
                 "type": "integer",
@@ -118,9 +118,7 @@ fn schema_with(job: bool) -> serde_json::Value {
             },
             "cwd": {
                 "type": "string",
-                "description": "Directory to run in. Use a workspace-relative path, or an \
-                                absolute path inside the workspace. Default: the workspace root. \
-                                The tool refuses `..` and symlinks out of the workspace."
+                "description": "Directory to run in. Default: the workspace root."
             },
             "max_output_bytes": {
                 "type": "integer",
@@ -149,9 +147,8 @@ fn schema_with(job: bool) -> serde_json::Value {
 
 /// The `shell` spec for `mode`. The description names the enforcement level, because the
 /// model (and a human reading a transcript) must be able to tell a confined run from an
-/// unsandboxed one. It also names only the file and job tools that `presence` says are
-/// mounted (ADR 0043 §4): a restricted set (the hidden `--tools` list) never points the model
-/// at `read`, `grep`, `glob` or `job` when they are absent.
+/// unsandboxed one. It names no other tool (ADR 0037 decision 4); only the `background`
+/// parameter note names `job`, and only when `presence` says it is mounted (ADR 0043 §4).
 ///
 /// `git_writable` is the sandbox's **effective** answer for this session (ADR 0038 decision 4;
 /// [`radian_sandbox::Sandbox::git_writable_except_exec`]), not the policy's request: a general
@@ -175,84 +172,30 @@ pub(crate) fn spec(mode: SandboxMode, git_writable: bool, presence: ToolPresence
              for one call, set `outside_sandbox` and give `outside_sandbox_reason`. \
              The call needs approval."
         }
-        SandboxMode::FullAccess => {
-            "The command runs with no sandbox (`full`). It can read and write all \
-             files that you can. The network is on. This is the built-in default."
-        }
+        // The one fact a reader of the tool list must not miss. What no sandbox means is in
+        // the `<runtime>` layer (ADR 0036) and is not repeated here.
+        SandboxMode::FullAccess => "The command runs with no sandbox (`full`).",
     };
     ToolSpec {
         name: "shell".into(),
-        description: description(confinement, presence),
+        description: description(confinement),
         input_schema: spec_schema(mode, presence.job),
         // A shell command has side effects and is not safe to overlap with other calls.
         concurrency: ToolConcurrency::Exclusive,
     }
 }
 
-/// Joins a list for a prohibition sentence: ``a``, ``a`` or ``b``, ``a``, ``b``, or ``c``.
-fn join_or(items: &[&str]) -> String {
-    match items {
-        [] => String::new(),
-        [one] => (*one).to_owned(),
-        [first, second] => format!("{first} or {second}"),
-        _ => {
-            let (last, rest) = items.split_last().expect("non-empty");
-            format!("{}, or {last}", rest.join(", "))
-        }
-    }
-}
-
-/// The `shell` description for the mounted tools. The full set reproduces today's text byte
-/// for byte (ADR 0037 pins its size); a reduced set drops the advice about absent tools.
-fn description(confinement: &str, presence: ToolPresence) -> String {
+/// The `shell` description (ADR 0037 decision 4): the program, the tier's confinement, and
+/// what a call returns. It gives no advice on when to use another
+/// tool: the role prose owns that (ADR 0036).
+fn description(confinement: &str) -> String {
     let mut out = format!(
         "Run a shell command with `{} -c`. {confinement}",
         shell_program()
     );
-    if presence.read {
-        out.push_str(" Use `read` to read and list files.");
-    }
-    match (presence.grep, presence.glob) {
-        (true, true) => out.push_str(" Use `grep` and `glob` to search files."),
-        (true, false) => out.push_str(" Use `grep` to search files."),
-        (false, true) => out.push_str(" Use `glob` to search files."),
-        (false, false) => {}
-    }
-    // `cat`/`sed`/`ls` belong to `read`; `find` belongs to `glob`; a bare `grep` command is
-    // the search tool's shell equivalent only when `glob` is absent. The full set therefore
-    // keeps today's exact clause.
-    let mut forbidden = Vec::new();
-    if presence.read {
-        forbidden.extend(["`cat`", "`sed`", "`ls`"]);
-    }
-    if presence.grep && !presence.glob {
-        forbidden.push("`grep`");
-    }
-    if presence.glob {
-        forbidden.push("`find`");
-    }
-    if !forbidden.is_empty() {
-        out.push_str(&format!(
-            " Do not use {} through `shell`.",
-            join_or(&forbidden)
-        ));
-    }
-    match (presence.grep, presence.glob) {
-        (true, true) => out.push_str(
-            " `grep` and `glob` report truncation. They use less context. They run in parallel.",
-        ),
-        (true, false) => {
-            out.push_str(" `grep` reports truncation. It uses less context. It runs in parallel.")
-        }
-        (false, true) => {
-            out.push_str(" `glob` reports truncation. It uses less context. It runs in parallel.")
-        }
-        (false, false) => {}
-    }
     out.push_str(
-        " `shell` runs alone. A timeout or a cancellation kills the whole process group. A \
-         foreground command never moves to the background on its own: background happens only \
-         with an explicit `background: true`.",
+        " Returns the exit code, stdout and stderr. Output is capped per stream. A timeout or \
+         a cancellation kills the whole process group.",
     );
     out
 }
@@ -1962,9 +1905,8 @@ mod tests {
         // ADR 0037 decision 4: the two definitions stay small enough for the cached prefix.
         // Compact `{"name","description","input_schema"}` JSON, UTF-8 bytes. Both
         // sandbox modes (the longest confinement text wins) and the one `job` tool.
-        // Re-measured 2026-10-20 (fix1 STE rewrite): `shell` is about 2.70 KB at most
-        // (the writable carve-out wording), `job` 1621 B — so the caps sit a little
-        // above those sizes.
+        // Measured 2026-12-08: `shell` is 1,805 B at most (the writable carve-out wording;
+        // 1,143 B in `full`), `job` 1,115 B, so the caps sit a little above those sizes.
         let size = |spec: &radian_core::ToolSpec| {
             serde_json::to_string(&serde_json::json!({
                 "name": spec.name,
@@ -1981,12 +1923,12 @@ mod tests {
         ] {
             let bytes = size(&spec(mode, git_writable, ToolPresence::ALL));
             assert!(
-                bytes <= 2730,
-                "shell ({mode:?}, git {git_writable}) is {bytes} B, over the 2,730 B cap"
+                bytes <= 1850,
+                "shell ({mode:?}, git {git_writable}) is {bytes} B, over the 1,850 B cap"
             );
         }
         let bytes = size(&crate::jobs::job_spec());
-        assert!(bytes <= 1660, "job is {bytes} B, over the 1,660 B cap");
+        assert!(bytes <= 1150, "job is {bytes} B, over the 1,150 B cap");
     }
 
     #[test]

@@ -27,7 +27,10 @@ pub(crate) fn schema() -> serde_json::Value {
         "properties": {
             "path": {
                 "type": "string",
-                 "description": "File, directory or image to read (relative or absolute). \
+                "description": "File, directory or image. Workspace-relative or absolute inside \
+                                the workspace; absolute or `~` reads roots (registry, \
+                                toolchain, skill dirs) in both tiers; `full` reads \
+                                other paths except the deny set. \
                                 Manual: `radian://docs/<page>.md`."
             },
             "max_bytes": {
@@ -41,13 +44,16 @@ pub(crate) fn schema() -> serde_json::Value {
             },
             "offset": {
                 "type": "integer",
-                "description": "First line to read (1-based). Negative counts from the end."
+                "description": "First line to read (1-based). Default: 1. Negative counts from the end."
             },
             "limit": {
                 "type": "integer",
                 "description": format!(
-                    "Maximum lines to read, or directory entries. Default: {}.",
-                    limits.default_read_lines
+                    "Maximum lines to read; at least 1 for text and directory \
+                     reads. For a directory, it caps entries instead. Default: {} lines \
+                     for a file, {} entries for a directory. Maximum: {} entries for a \
+                     directory.",
+                    limits.default_read_lines, limits.default_list_entries, limits.max_list_entries
                 )
             }
         },
@@ -77,8 +83,14 @@ pub(crate) fn spec(presence: ToolPresence) -> ToolSpec {
         description: format!(
             "Read a UTF-8 text file, a directory, or an image. Each text line starts \
              with its line number and `\": \"`. This prefix is not part of the file.{patch_hint} \
-             Output stops at {kib} KiB or {lines} lines. Use `offset` and `limit` for a \
-             large file. Images (PNG, JPEG, GIF, WebP) are returned as images.",
+             A read with no range stops at {kib} KiB or {lines} lines, naming the next \
+             offset; {locate}, read the range around them with `offset` and `limit`. Read a \
+             whole file only when it is small or the task needs all of it. Do not increase \
+             `max_bytes` to get a later part. \
+             An image (PNG, JPEG, GIF or WebP, judged by its magic number, never its \
+             extension) returns a text line and the image itself; images are limited to \
+             5 MiB and 8000 px per side (`image_too_large` when over). An image is read \
+             whole: `offset` and `limit` are ignored.",
             kib = limits.default_read_bytes / 1024,
             lines = limits.default_read_lines,
         ),

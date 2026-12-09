@@ -1131,7 +1131,7 @@ async fn a_four_tool_set_keeps_the_shell_description_inside_the_set() {
         );
     }
     assert!(
-        description.contains("Use `read` to read and list files"),
+        description.contains("Returns the exit code, stdout and stderr."),
         "{description}"
     );
     let background = shell["function"]["parameters"]["properties"]["background"]["description"]

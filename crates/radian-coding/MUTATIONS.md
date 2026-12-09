@@ -1093,3 +1093,16 @@ Each mutation was applied by hand to `src/shell.rs`, the named test run with
 | shell-bash-M2 | `pick_shell` never takes the preferred shell (`&& false` on the file check) | ✅ 1 failed (rc=101) | `shell::tests::the_shell_is_bash_when_it_is_a_file_and_sh_otherwise` |
 
 2/2 caught.
+
+## slim-tool-text: shorter tool definitions (ADR 0037 decision 4)
+
+Each mutation was applied by hand, the named test run with `cargo test -p radian-coding`,
+and the line restored afterwards.
+
+| # | Mutation | Result | Test that caught it |
+|---|---|---|---|
+| slim-tool-text-M1 | the `shell` description regains advice about another tool (``Use `read` to read and list files.``) | ✅ 2 failed | `shell::the_shell_description_gives_no_advice_about_other_tools`, `shell::the_full_set_keeps_the_shell_description_byte_for_byte` |
+| slim-tool-text-M2 | the `full` tier's `shell` description drops the no-sandbox sentence | ✅ 1 failed | `shell::an_unsandboxed_shell_requires_an_explicit_sandbox` |
+| slim-tool-text-M3 | the `job` description regains the signal-timing and finished-job sentences | ✅ 1 failed | `shell::tests::the_shell_and_job_specs_fit_the_prefix_budget` (over the 1,150 B cap) |
+
+3/3 caught.

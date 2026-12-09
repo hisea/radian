@@ -2369,3 +2369,13 @@ mutated binary.
 | exec-default-tools-M4 | `child_args` starts a `general` child with `--tools core` instead of `all` | ✅ 1 failed | `radian-exec::subagent::a_general_child_has_no_subagent_tool` (the child has no `grep`) |
 
 4/4 caught.
+
+## slim-tool-text: the role prose lets the shell read and search (ADR 0036)
+
+The mutation was applied by hand to `prompts/default.md` and restored afterwards.
+
+| # | Mutation | Result | Test that caught it |
+|---|---|---|---|
+| slim-tool-text-M1 | the first role rule goes back to "Use the file tools, not the shell, to read, search and change files." | ✅ 1 failed | `prompt::tests::the_builtin_default_role_carries_its_rules` |
+
+1/1 caught.

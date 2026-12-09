@@ -1040,8 +1040,7 @@ pub(crate) fn job_schema() -> serde_json::Value {
         json!({
             "type": "integer",
             "minimum": 1,
-            "maximum": 600_000,
-            "description": "Milliseconds `wait` may block. Default: 30000."
+            "description": "Milliseconds `wait` may block. Default: 30000. Maximum: 600000."
         }),
     );
     json!({

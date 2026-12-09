@@ -53,8 +53,7 @@ pub(crate) fn schema() -> serde_json::Value {
         "properties": {
             "path": {
                 "type": "string",
-                "description": "File to change. Use a workspace-relative path, an absolute path \
-                                inside the workspace."
+                "description": "File to change (relative or absolute)."
             },
             "old": {
                 "type": "string",
