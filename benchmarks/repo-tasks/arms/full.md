@@ -1,5 +1,5 @@
-# The full arm: every built-in tool the agent has (no `--tools`).
+# The full arm: every built-in tool the agent has (`--tools all`; `radian exec` alone mounts the core set).
 agent = radian
 provider = opencode-go
 model = deepseek-v4.1-flash
-extra = --profile full --approval auto
+extra = --tools all --profile full --approval auto
