@@ -3698,3 +3698,128 @@ async fn a_bad_mcp_config_leaves_no_session() {
     assert!(stderr.contains(bad.to_str().unwrap()), "{stderr}");
     assert_session_dir_empty(&session_dir);
 }
+
+// ---------- operad's progress note ----------
+
+/// Runs `git <args>` in `dir` and returns its stdout; a failure fails the test.
+fn git_in(dir: &Path, args: &[&str]) -> String {
+    let out = std::process::Command::new("git")
+        .current_dir(dir)
+        .args([
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "commit.gpgsign=false",
+        ])
+        .args(args)
+        .output()
+        .expect("run git");
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+/// How often the exclude file git names for `ws` lists the note.
+fn note_entries(ws: &Path) -> usize {
+    let named = git_in(ws, &["rev-parse", "--git-path", "info/exclude"]);
+    std::fs::read_to_string(ws.join(named.trim()))
+        .unwrap_or_default()
+        .lines()
+        .filter(|line| line.trim() == ".operad-progress.md")
+        .count()
+}
+
+/// `radian exec` started at a work tree's root lists `.operad-progress.md` in the exclude
+/// file git names: the note the model writes on the first run stays out of `git status`, and
+/// the resumed run reads it back from the same path without a second entry.
+#[tokio::test]
+async fn the_progress_note_is_excluded_and_a_resumed_run_reads_it() {
+    let dir = scratch("progress-note");
+    let ws = dir.join("ws");
+    std::fs::create_dir_all(&ws).unwrap();
+    git_in(&ws, &["init", "-q", "-b", "main"]);
+    std::fs::write(ws.join("a.txt"), "a\n").unwrap();
+    git_in(&ws, &["add", "a.txt"]);
+    git_in(&ws, &["commit", "-q", "-m", "first"]);
+    let sessions = fresh_session_dir();
+
+    let first = MockServer::start(vec![
+        tool_reply(
+            "c1",
+            "write",
+            &json!({"path": ".operad-progress.md", "content": "NOTE-LEFT: tests\n"}).to_string(),
+        ),
+        text_reply("noted"),
+    ])
+    .await;
+    let (code, _, stderr) = feed_and_wait(
+        spawn_radian(
+            &[
+                "--model",
+                "m",
+                "--base-url",
+                &first.base_url,
+                "--workspace",
+                ws.to_str().unwrap(),
+                "--session-id",
+                "progress-note",
+                "--session-dir",
+                sessions.to_str().unwrap(),
+                "--yes",
+                "-p",
+                "write the note",
+            ],
+            &[],
+        ),
+        "",
+    )
+    .await;
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(
+        std::fs::read_to_string(ws.join(".operad-progress.md")).unwrap(),
+        "NOTE-LEFT: tests\n"
+    );
+    assert_eq!(note_entries(&ws), 1);
+    assert_eq!(git_in(&ws, &["status", "--porcelain"]), "", "{stderr}");
+
+    let second = MockServer::start(vec![
+        read_reply("c2", ".operad-progress.md"),
+        text_reply("done"),
+    ])
+    .await;
+    let (code, _, stderr) = feed_and_wait(
+        spawn_radian(
+            &[
+                "--model",
+                "m",
+                "--base-url",
+                &second.base_url,
+                "--workspace",
+                ws.to_str().unwrap(),
+                "--resume",
+                "progress-note",
+                "--session-dir",
+                sessions.to_str().unwrap(),
+                "--yes",
+                "-p",
+                "go on",
+            ],
+            &[],
+        ),
+        "",
+    )
+    .await;
+    assert_eq!(code, 0, "{stderr}");
+    assert!(
+        tool_result_for(&second, 1, "c2").contains("NOTE-LEFT: tests"),
+        "{}",
+        tool_result_for(&second, 1, "c2")
+    );
+    assert_eq!(note_entries(&ws), 1, "the resumed run adds no second entry");
+    assert_eq!(git_in(&ws, &["status", "--porcelain"]), "");
+}

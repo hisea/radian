@@ -107,6 +107,16 @@ pub(crate) async fn open_host_session(
     )?
     .with_approval(setup.approval.policy);
 
+    // operad's progress note (`.operad-progress.md` in the work tree's root) is listed in the
+    // work tree's exclude file, at the path git names, so it never shows as untracked, never
+    // rides an "add everything" commit and never blocks a merge. A failure is a warning only.
+    if let Err(error) = radian_host::progress_note::exclude_progress_note(&workspace_path) {
+        eprintln!(
+            "radian: could not list {} in the git exclude file: {error}",
+            radian_host::progress_note::PROGRESS_NOTE
+        );
+    }
+
     // The audit sink is a channel whose drain task is spawned once the session (and its
     // journal) exists.
     let (audit_tx, mut audit_rx) = mpsc::unbounded_channel();
