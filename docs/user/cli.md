@@ -34,7 +34,7 @@ Run it only in a real terminal: it takes over the screen.
 | `--max-tokens` | `N` | `16384` | `max_tokens` for anthropic; the API requires it. Refused for `openai-compatible`. |
 | `--thinking` | `MODE` | `medium` | Thinking level: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`. Clamped to what the route supports. Legacy `adaptive` and `enabled:<budget>` warn and still work. |
 | `--header` | `NAME=VALUE` | — | One extra request header. Repeat the flag for more headers. `Authorization` is refused. Only for `openai-compatible`; refused for other providers. `{session_id}` in a value expands to the session id. A flag of the same name wins over the file. |
-| `--max-model-calls` | `N` | `1000` | Per-turn model call fuse. A loop of small calls is not stopped by the context budget. |
+| `--max-model-calls` | `N` | `1000` | Per-turn model call fuse. A loop of small calls is not stopped by the context budget. `1000` is the default of every radian command: this interface, `radian exec` (interactive or `-p`) and `radian acp`. |
 | `--context-window` | `TOKENS` | catalog lookup | Explicit context window in tokens. Wins over the models.dev catalog. With neither, the budget guard is off. |
 | `--offline-catalog` | — | fetch | Use only the local catalog cache, never the network. |
 | `--catalog-provider` | `PROVIDER` | derived from `--base-url` host | The models.dev provider id to look the model up under. |
@@ -116,7 +116,7 @@ The print-and-exit modes (`--list`, `--export`, `--search`, `--fork`) need no mo
 | `--include-provider-payload` | — | off | — | Include raw provider payloads in the export. Needs `--export`. |
 | `--session-dir` | `DIR` | `RADIAN_SESSION_DIR`, else default | — | Where session files live. |
 | `--include-usage` | optional `true` \| `false` | per route; see [providers](providers.md) | — | Ask the server to include usage in the stream. |
-| `--max-model-calls` | `N` | `1000` | — | Per-turn model call fuse. |
+| `--max-model-calls` | `N` | `1000` | — | Per-turn model call fuse. The same `1000` applies to an unattended `-p` run and to `radian acp`. |
 | `--turn-timeout-secs` | `N` | — | — | Per-turn time limit in seconds. A turn that reaches it is stopped (`stop_reason` `deadline`). When 50% of the limit is used, and again at 80%, radian adds one message that tells the model the used time and the time that is left; a step that passes both marks adds one message. Without the flag there is no limit and no such message. |
 | `--context-window` | `TOKENS` | catalog lookup | — | Explicit context window. Wins over the catalog. |
 | `--offline-catalog` | — | fetch | — | Use only the local catalog cache. |

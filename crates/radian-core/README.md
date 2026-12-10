@@ -19,7 +19,7 @@ ADR 0015 only *stops* before an oversized request.
 | Public type | Role |
 |---|---|
 | `Agent<M, P, H>` | The injections. `Agent::new(model, tools)`, `with_hooks`, `with_config`, `config`. |
-| `AgentConfig` | `system_prompt`, `max_model_calls` (default `DEFAULT_MAX_MODEL_CALLS` = 32), `model_settings`, `context_budget: Option<ContextBudget>` (`None` disables the projection outright — no budget is ever guessed). |
+| `AgentConfig` | `system_prompt`, `max_model_calls` (default `DEFAULT_MAX_MODEL_CALLS` = 32, the library default for an embedder that sets none; every radian command passes its own default of 1000, see `radian_host::DEFAULT_MAX_MODEL_CALLS`), `model_settings`, `context_budget: Option<ContextBudget>` (`None` disables the projection outright — no budget is ever guessed). |
 | `AgentSession` | `open_session` / `open_session_with_history` / `open_session_with_journal`. `start_turn`/`start_turn_with`, `run_turn`, `transcript`, `replace_transcript`, `history_for_resume`, `close`, `is_closed`, `is_poisoned`, `context_budget_status`, `restore_budget_baseline`. |
 | `ActiveRun<'_, M, P, H>` | `step`, `run`, `cancellation_handle`, `steering_handle`, `outcome`, `model_calls`, `transcript`. Borrows the session, so one session runs one turn at a time. |
 | `TurnOptions` | `deadline`, `steer_mode`, `max_parallel_tools` (default `DEFAULT_MAX_PARALLEL_TOOLS` = 4), `max_model_calls`, `tool_cancel_grace` (default `DEFAULT_TOOL_CANCEL_GRACE` = 5 s). |

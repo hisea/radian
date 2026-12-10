@@ -13,7 +13,9 @@ use crate::preflight::{ToolRegistry, validate_history};
 use crate::tool::{ToolError, ToolProvider, ToolSession};
 use crate::turn::{ActiveRun, TurnOptions};
 
-/// Default cap on model requests per turn.
+/// Default cap on model requests per turn for a program that embeds radian-core and sets no
+/// limit. No radian command uses it: the TUI, `radian exec` and `radian acp` all pass
+/// `radian_host::DEFAULT_MAX_MODEL_CALLS` (1000) unless `--max-model-calls` is given.
 pub const DEFAULT_MAX_MODEL_CALLS: u32 = 32;
 
 /// Default number of times a transient model failure is retried inside one model call before

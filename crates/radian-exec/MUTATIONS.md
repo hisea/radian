@@ -943,3 +943,7 @@ Each mutation made by hand, `cargo nextest run -p radian-exec --test acp`, resto
 | T-0025-M3 | `open_host_session` no longer calls `exclude_progress_note` | `the_progress_note_is_excluded_and_a_resumed_run_reads_it` (no entry after the first run) | ✅ failed |
 
 1/1 caught.
+| T-0026-M1 | the shared `--max-model-calls` default is `radian_core::DEFAULT_MAX_MODEL_CALLS` (32) instead of `radian_host::DEFAULT_MAX_MODEL_CALLS` | `tests::acps_default_model_call_limit_is_the_documented_one` (`radian acp`'s default is 32, not 1000) | ✅ failed |
+| T-0026-M2 | the flag's help no longer names `radian acp` | `tests::acps_default_model_call_limit_is_the_documented_one` | ✅ failed |
+
+2/2 caught, none equivalent.

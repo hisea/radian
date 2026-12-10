@@ -32,10 +32,12 @@ use crate::oauth_chatgpt;
 /// Overridable.
 pub const DEFAULT_MAX_TOKENS: u32 = 16384;
 
-/// The per-turn model call limit both `radian exec` and the TUI use when `--max-model-calls`
-/// is not given. One constant in the crate both hosts depend on, so
-/// the two binaries cannot drift. `radian-core`'s `DEFAULT_MAX_MODEL_CALLS` (32) stays the
-/// runtime's own fuse for a host that configures no limit. Overridable with `--max-model-calls`.
+/// The per-turn model call limit every radian command uses when `--max-model-calls` is not
+/// given: the TUI, `radian exec` (interactive or `-p`, so an unattended run too), `radian acp`,
+/// and a `subagent` child (a `radian exec` process). One constant in the crate all of them
+/// depend on, so they cannot drift. `radian-core`'s `DEFAULT_MAX_MODEL_CALLS` (32) is only the
+/// library default for a program that embeds radian-core and sets no limit; no radian command
+/// reaches it. Overridable with `--max-model-calls`.
 pub const DEFAULT_MAX_MODEL_CALLS: u32 = 1000;
 
 /// Anthropic's manual extended thinking requires `budget_tokens >= 1024` and

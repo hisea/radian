@@ -24,7 +24,10 @@ authentication method in this version.
 `radian acp` accepts the conversation flags of [`radian exec`](cli.md#radian-exec-the-headless-command) with the
 same names, values and defaults. Use that page for every one of them; this page does not
 repeat their meaning. One default differs: without `--tools`, `radian acp` mounts every
-built-in tool (`all`), and `radian exec` mounts the core set.
+built-in tool (`all`), and `radian exec` mounts the core set. `--max-model-calls` is not an
+exception: without it a turn may make 1000 model calls, the same default as `radian exec`
+(see [the flag](cli.md#radian-exec-the-headless-command)). A turn that uses them all ends
+with the stop reason `max_turn_requests`.
 
 The line-prompt and print-and-exit inputs are **absent**: `-p`/`--prompt`, `--image`,
 `--output`, `--yes`, `--list`, `--export`, `--search`, `--fork`, `--at`, `--format`,
