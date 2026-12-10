@@ -29,7 +29,7 @@ Run it only in a real terminal: it takes over the screen.
 | Flag | Value | Default | What it does |
 |---|---|---|---|
 | `-m`, `--model` | `MODEL` | `model.model` from the file | The model name sent to the API. A bare name, never `provider/model`. In the full-screen interface `/model` takes `<provider>/<model>`. |
-| `--provider` | `PROVIDER` | `openai-compatible` | A built-in provider id (`opencode-go`, `chatgpt`, `anthropic`, `openai`, `openai-compatible`) or a `[providers.<name>]` name. An unknown provider is refused. |
+| `--provider` | `PROVIDER` | `openai-compatible` | A built-in provider id (`opencode-go`, `chatgpt`, `anthropic`, `openai`, `openai-compatible`) or a `[providers.<name>]` name: a provider, never a wire protocol. The name decides the protocol; `providers` lists each name's. A protocol name that is not a provider (`openai-responses`) and an unknown provider are refused. |
 | `--base-url` | `URL` | provider public endpoint | Everything before the provider path (`/chat/completions`, `/v1/messages`). Only for `openai-compatible`; refused for other providers. |
 | `--max-tokens` | `N` | `16384` | `max_tokens` for anthropic; the API requires it. Refused for `openai-compatible`. |
 | `--thinking` | `MODE` | `medium` | Thinking level: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`. Clamped to what the route supports. Legacy `adaptive` and `enabled:<budget>` warn and still work. |
@@ -84,7 +84,7 @@ The print-and-exit modes (`--list`, `--export`, `--search`, `--fork`) need no mo
 | Flag | Value | Default | Conflicts | What it does |
 |---|---|---|---|---|
 | `--model` | `MODEL` | file `model.model` | — | Bare model name. Required for a conversation unless the file sets it. In the full-screen interface `/model` takes `<provider>/<model>`. |
-| `--provider` | `PROVIDER` | `openai-compatible` | — | A built-in provider id (`opencode-go`, `chatgpt`, `anthropic`, `openai`, `openai-compatible`) or a `[providers.<name>]` name. An unknown provider is refused. |
+| `--provider` | `PROVIDER` | `openai-compatible` | — | A built-in provider id (`opencode-go`, `chatgpt`, `anthropic`, `openai`, `openai-compatible`) or a `[providers.<name>]` name: a provider, never a wire protocol. The name decides the protocol; `providers` lists each name's. A protocol name that is not a provider (`openai-responses`) and an unknown provider are refused. |
 | `--base-url` | `URL` | provider endpoint | — | Everything before the provider path. Only for `openai-compatible`; refused for other providers. |
 | `--config` | `FILE` | `RADIAN_CONFIG`, else default file | — | Read this configuration file. Radian never writes it. |
 | `--max-tokens` | `N` | `16384` | — | `max_tokens` for anthropic. Refused for `openai-compatible`. |

@@ -50,7 +50,7 @@ schema_version = 1
 
 | Key | Type | Default | Allowed | What it does |
 |---|---|---|---|---|
-| `model.provider` | string | `openai-compatible` | a built-in or `[providers.<name>]` name | The endpoint name. The key is looked up under this name. |
+| `model.provider` | string | `openai-compatible` | a built-in or `[providers.<name>]` name | The provider name, never a wire protocol; the name decides the protocol (see `providers`). The key is looked up under this name. |
 | `model.base_url` | string | provider public endpoint | any URL | Everything before the provider path. Only for the `openai-compatible` provider; refused for other providers. |
 | `model.model` | string | none (flag required) | any model id | The default model name. A bare name, never `provider/model`. |
 | `model.headers` | table of strings | none | any names except `Authorization` | Extra request headers. Only for the `openai-compatible` provider; refused for other providers. A non-string value is skipped. `{session_id}` in a value expands per session. The flag wins on a shared name. |

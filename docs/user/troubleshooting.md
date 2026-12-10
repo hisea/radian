@@ -7,9 +7,11 @@ description: Fix common setup, network, and session problems.
 Run `radian login` again when requests fail with an auth error.
 Run `radian logout <provider>` to remove a bad key, then log in again.
 Check `--base-url` when the endpoint is custom.
-Check `--provider` when the wire format is wrong.
-Use `openai-compatible` for most endpoints.
-Use `anthropic` only for Anthropic endpoints.
+Check `--provider` when the wire format is wrong: it names a provider, and the name decides the protocol (see `providers`).
+Use `openai-compatible` for a custom chat-completions endpoint.
+Use `anthropic` only for Anthropic's own API.
+For another endpoint that speaks the Messages or Responses API, declare `[providers.<name>]` with its `kind` and pass `--provider <name>`.
+`--provider openai-responses` is refused: that is a protocol, not a provider.
 Pass `--offline-catalog` when the network blocks the catalog fetch.
 Pass `--context-window <TOKENS>` when the catalog has no entry.
 
