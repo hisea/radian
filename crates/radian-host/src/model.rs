@@ -44,7 +44,8 @@ pub const DEFAULT_MAX_MODEL_CALLS: u32 = 1000;
 /// session file is created**. The adapter still does not validate locally.
 pub const MIN_THINKING_BUDGET: u32 = 1024;
 
-/// Which provider wire protocol a host talks. The names are the CLI values.
+/// Which adapter (wire protocol) a route uses. `--provider` names a provider, not one of
+/// these: the provider and the model decide the adapter (`resolve_provider`, ADR 0026).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Provider {
     OpenAiCompatible,
@@ -72,19 +73,6 @@ impl Provider {
             Self::OpenAiCompatible => "https://api.openai.com/v1",
             Self::Anthropic => "https://api.anthropic.com",
             Self::ChatGpt => "https://chatgpt.com/backend-api/codex",
-        }
-    }
-
-    /// Parses the `--provider` value.
-    pub fn from_name(name: &str) -> Result<Self, String> {
-        match name {
-            "openai-compatible" => Ok(Self::OpenAiCompatible),
-            "anthropic" => Ok(Self::Anthropic),
-            "openai-responses" => Ok(Self::ChatGpt),
-            other => Err(format!(
-                "--provider {other:?} is not one of openai-compatible, anthropic, \
-                 openai-responses"
-            )),
         }
     }
 }

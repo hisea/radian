@@ -2390,3 +2390,12 @@ Each mutation was applied by hand to `src/progress_note.rs`, run with `cargo nex
 | T-0025-M2 | the exclude path is built by hand as `<workspace>/.git/info/exclude` instead of asked of git | ✅ failed | `progress_note::tests::the_first_run_excludes_the_note_through_git` (a linked worktree's `.git` is a file) |
 
 2/2 caught.
+
+## T-0027: `--provider` names a provider (ADR 0026 D0/D10)
+
+| # | Mutation | Result | Caught by |
+|---|---|---|---|
+| T-0027-M1 | `resolve_provider` skips the protocol-name check, so `openai-responses` falls through to the generic "unknown provider" line | ✅ failed | `provider::tests::a_protocol_name_is_refused_as_a_provider_with_the_way_to_use_it` |
+| T-0027-M2 | the `opencode-go` line is dropped from `PROVIDER_FLAG_HELP` | ✅ failed | `provider::tests::the_provider_flag_help_lists_every_builtin_and_kind` |
+
+2/2 caught.

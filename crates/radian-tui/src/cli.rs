@@ -92,12 +92,14 @@ struct Cli {
     #[arg(help_heading = "Model", long, short = 'm')]
     model: Option<String>,
 
-    /// Provider wire protocol: `openai-compatible` (the default) or `anthropic`.
-    #[arg(help_heading = "Model", long, value_name = "PROVIDER")]
+    /// The provider name (built-in id or `[providers.<name>]`); it decides the wire protocol.
+    /// `--help` lists each name's protocol.
+    #[arg(help_heading = "Model", long, value_name = "PROVIDER", long_help = radian_host::PROVIDER_FLAG_HELP)]
     provider: Option<String>,
 
     /// Everything before the provider's path (`/chat/completions` for openai-compatible,
-    /// `/v1/messages` for anthropic). Defaults to the provider's public endpoint.
+    /// `/v1/messages` for anthropic). Only for `--provider openai-compatible`; refused for
+    /// every other provider. Defaults to the provider's public endpoint.
     #[arg(help_heading = "Model", long, value_name = "URL")]
     base_url: Option<String>,
 

@@ -24,7 +24,8 @@ pub enum Protocol {
 }
 
 impl Protocol {
-    /// The `--provider` name this protocol maps to ([`Provider::from_name`]).
+    /// The protocol's own name: its `kind` (`openai-compatible`, `anthropic`,
+    /// `openai-responses`). Not a `--provider` value: that names a provider.
     pub fn adapter_name(self) -> &'static str {
         match self {
             Self::OpenAiCompatible => "openai-compatible",
@@ -999,16 +1000,41 @@ pub fn resolve_provider_with_models(
             None,
         ));
     }
+    let builtins = descriptors()
+        .iter()
+        .map(|entry| entry.id)
+        .collect::<Vec<_>>()
+        .join(", ");
+    // A wire protocol name that is not also a provider (`openai-responses` and the pi
+    // aliases): `--provider` names a provider, and the protocol is the provider's `kind`.
+    if Protocol::from_kind(name).is_some() {
+        return Err(format!(
+            "{name:?} is a wire protocol, not a provider: --provider and model.provider name a \
+             provider ({builtins}, or a [providers.<name>] table); to use this protocol, \
+             declare [providers.<name>] with kind = {name:?} and base_url"
+        ));
+    }
     Err(format!(
-        "unknown provider {name:?}: choose one of {}, or declare it under [providers.{name}] \
-         or in auth.json",
-        descriptors()
-            .iter()
-            .map(|entry| entry.id)
-            .collect::<Vec<_>>()
-            .join(", ")
+        "unknown provider {name:?}: choose one of {builtins}, or declare it under \
+         [providers.{name}] or in auth.json"
     ))
 }
+
+/// The long help of `--provider` in `radian`, `radian exec` and `radian acp`: the flag names a
+/// provider (ADR 0026 D0/D10), and the name decides the wire protocol. A unit test checks that
+/// it names every built-in descriptor and every `kind`.
+pub const PROVIDER_FLAG_HELP: &str = "\
+The provider name: a built-in id or a [providers.<name>] name from the config file. \
+Defaults to model.provider, else openai-compatible. The name decides the wire protocol:
+  openai-compatible  OpenAI chat completions at --base-url (the only provider that takes --base-url)
+  openai             the Responses API for its listed models, chat completions otherwise
+  anthropic          the Anthropic Messages API
+  chatgpt            the Responses API, with the ChatGPT subscription login
+  opencode-go        per model: chat completions, the Messages API or the Responses API
+  <name>             a [providers.<name>] table or auth.json entry: its kind \
+(openai-compatible, anthropic or openai-responses), per model
+A built-in's per-model protocol comes from the models.dev catalog. A protocol name that is \
+not a provider (openai-responses) is refused. See `radian docs providers`.";
 
 /// The first rules-only `[providers.<name>]` table whose name has no `auth.json` entry, if any
 /// (ADR 0026 D10). Such a table (no `kind`, no `base_url`) adds `models`, `prefer`,
@@ -2686,6 +2712,52 @@ mod tests {
         assert!(error.contains("unknown provider"), "{error}");
         assert!(error.contains("opencode-go"), "{error}");
         assert!(error.contains("[providers.nope]"), "{error}");
+    }
+
+    /// `--provider` names a provider. A wire protocol that is not also a provider id is
+    /// refused with a line that says so and how to use that protocol; the two names that are
+    /// both (`openai-compatible`, `anthropic`) stay the built-in providers.
+    #[test]
+    fn a_protocol_name_is_refused_as_a_provider_with_the_way_to_use_it() {
+        for name in [
+            "openai-responses",
+            "openai-completions",
+            "anthropic-messages",
+        ] {
+            let error = resolve_provider(name, &BTreeMap::new(), None).unwrap_err();
+            assert!(
+                error.contains("is a wire protocol, not a provider"),
+                "{error}"
+            );
+            assert!(error.contains(&format!("kind = {name:?}")), "{error}");
+            assert!(error.contains("opencode-go"), "{error}");
+        }
+        for name in ["openai-compatible", "anthropic"] {
+            let (provider, _) = resolve_provider(name, &BTreeMap::new(), None).unwrap();
+            assert!(
+                matches!(provider, ProviderRef::BuiltIn(d) if d.id == name),
+                "{name}"
+            );
+        }
+    }
+
+    /// The `--provider` help lists how every built-in name and every `kind` maps to a
+    /// protocol, so a new descriptor or kind cannot ship without its help line.
+    #[test]
+    fn the_provider_flag_help_lists_every_builtin_and_kind() {
+        for entry in descriptors() {
+            assert!(
+                PROVIDER_FLAG_HELP
+                    .lines()
+                    .any(|line| line.trim_start().starts_with(entry.id)),
+                "no help line for {}",
+                entry.id
+            );
+        }
+        for kind in PROVIDER_KINDS {
+            assert!(PROVIDER_FLAG_HELP.contains(kind), "{kind}");
+        }
+        assert!(!PROVIDER_FLAG_HELP.contains("Provider wire protocol"));
     }
 
     #[test]
