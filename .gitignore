@@ -8,7 +8,8 @@
 
 # Worktrees for pi and radian task agents (ADR 0043 decision 1): one per branch, never committed.
 /.radian-worktrees/
-# Radian's per-workspace state, including task progress notes (ADR 0036).
+# Radian's per-workspace directory (project config.toml and hooks.json, ADR 0043 and 0045).
+# Radian writes no task progress notes; operad's `.operad-progress.md` is operad's own file.
 /.radian/
 
 # The repository task set's runs and its separate clone: output, never committed.
