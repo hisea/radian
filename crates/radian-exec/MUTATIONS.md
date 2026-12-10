@@ -935,3 +935,7 @@ Each mutation made by hand, `cargo nextest run -p radian-exec --test acp`, resto
 | T-0023-M6 | the steer id is the per-process counter alone (`acp-steer-<n>`), so a loaded session repeats an earlier process's id | `a_loaded_session_gets_a_new_steer_id_not_one_already_in_its_transcript` | ✅ failed |
 
 6/6 caught, none equivalent.
+| T-0026-M1 | the shared `--max-model-calls` default is `radian_core::DEFAULT_MAX_MODEL_CALLS` (32) instead of `radian_host::DEFAULT_MAX_MODEL_CALLS` | `tests::acps_default_model_call_limit_is_the_documented_one` (`radian acp`'s default is 32, not 1000) | ✅ failed |
+| T-0026-M2 | the flag's help no longer names `radian acp` | `tests::acps_default_model_call_limit_is_the_documented_one` | ✅ failed |
+
+2/2 caught, none equivalent.

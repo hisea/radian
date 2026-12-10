@@ -159,7 +159,7 @@ timer.abort();
 
 除 `MaxTokens` 与 `ContentFiltered` 外，Core 以响应中是否实际存在 tool call 决定是否执行；adapter 保留 Provider 原生 stop reason，Core 不要求 adapter 将每个 stop reason/调用组合先归一为一致状态。无 tool call 时再按 stop reason 决定 `Completed`、`Refused`、`Incomplete` 或 `Continue`。`ToolUse` 但没有调用不属于协议错误；按其无调用 stop reason 的保守映射结束或继续。
 
-若 `max_model_calls = N`，每次请求前检查预算；第 N 次是最后一次允许的请求。它返回 final answer 时正常完成；若返回 tool calls，因为没有剩余模型调用预算，**不执行任何工具**，为所有调用 ID 合成 `budget_exhausted` 结果并以 `BudgetExceeded` 结束。这样不会在没有后续模型读取结果的情况下产生副作用。默认上限建议 32 次，可由调用者配置；不限次不是默认值。
+若 `max_model_calls = N`，每次请求前检查预算；第 N 次是最后一次允许的请求。它返回 final answer 时正常完成；若返回 tool calls，因为没有剩余模型调用预算，**不执行任何工具**，为所有调用 ID 合成 `budget_exhausted` 结果并以 `BudgetExceeded` 结束。这样不会在没有后续模型读取结果的情况下产生副作用。库的默认上限是 32 次（`DEFAULT_MAX_MODEL_CALLS`），只对嵌入 radian-core 且未设上限的程序生效；radian 的每个命令（全屏界面、`radian exec` 含 `-p`、`radian acp`）都显式传入 1000（`radian_host::DEFAULT_MAX_MODEL_CALLS`），可用 `--max-model-calls` 覆盖。不限次不是默认值。
 
 Adapter 负责保留 Provider 原生结束原因。拒绝也可由 content 标记表达；Core 不因拒绝文本误判工具调用。`MaxTokens` 截断与 `ContentFiltered` 过滤优先于工具分发：这两类响应里的调用均不执行。
 

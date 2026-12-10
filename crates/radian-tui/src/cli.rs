@@ -171,11 +171,13 @@ struct Cli {
     #[arg(help_heading = "Permissions", long, short = 'y')]
     yes: bool,
 
-    /// The per-turn model call limit. The core's default (`DEFAULT_MAX_MODEL_CALLS`, 32) is a
-    /// fuse for unattended runs; an interactive coding session reads many files per turn and
-    /// a human can cancel, so the TUI defaults much higher. It is still a fuse: a loop of
-    /// small calls is not stopped by the context budget (which only triggers compaction).
-    #[arg(help_heading = "Model", long, value_name = "N", default_value_t = TUI_DEFAULT_MAX_MODEL_CALLS)]
+    /// The per-turn model call limit. The default, 1000, is the same for every radian
+    /// command: the full-screen interface, `radian exec` (interactive or `-p`, attended or
+    /// not) and `radian acp`. radian-core's library default of 32 applies only to a program
+    /// that embeds radian-core and sets no limit; no radian command uses it. It is a fuse: a
+    /// loop of small calls is not stopped by the context budget (which only triggers
+    /// compaction).
+    #[arg(help_heading = "Model", long, value_name = "N", default_value_t = radian_host::DEFAULT_MAX_MODEL_CALLS)]
     max_model_calls: u32,
 
     /// Allow a shell command prefix without asking, repeatable (e.g. `--allow-shell-command
@@ -628,10 +630,6 @@ fn reserved(name: &str) -> ExitCode {
 fn run_radian_exec(cli: radian_exec::Cli) -> ExitCode {
     ExitCode::from(radian_exec::run_blocking(cli) as u8)
 }
-
-/// The TUI's per-turn model call limit when `--max-model-calls` is not given (decision
-/// 2026-10-12, dogfooding finding D6).
-const TUI_DEFAULT_MAX_MODEL_CALLS: u32 = 1000;
 
 /// How many facts one loop turn processes before it draws. Bounded so a producer that keeps the
 /// channel busy cannot starve the frame (ADR 0023 U2's draw fairness): the fairness pty test
@@ -1436,10 +1434,10 @@ mod tests {
     use radian_coding::drift::Table as DocTable;
 
     #[test]
-    fn the_default_model_call_limit_is_the_tui_one_not_the_cores() {
+    fn the_default_model_call_limit_is_the_shared_host_one_not_the_cores() {
         let cli = Cli::try_parse_from(["radian", "--model", "m"]).unwrap();
-        assert_eq!(cli.max_model_calls, TUI_DEFAULT_MAX_MODEL_CALLS);
-        assert_eq!(TUI_DEFAULT_MAX_MODEL_CALLS, 1000);
+        assert_eq!(cli.max_model_calls, radian_host::DEFAULT_MAX_MODEL_CALLS);
+        assert_eq!(radian_host::DEFAULT_MAX_MODEL_CALLS, 1000);
         let cli =
             Cli::try_parse_from(["radian", "--model", "m", "--max-model-calls", "5"]).unwrap();
         assert_eq!(cli.max_model_calls, 5);

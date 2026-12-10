@@ -155,8 +155,10 @@ pub struct CommonArgs {
     #[arg(long, value_name = "BOOL", num_args = 0..=1, default_missing_value = "true")]
     include_usage: Option<bool>,
 
-    /// The per-turn model call limit. The default is shared with the TUI and named in
-    /// `--help`; radian-core's own default is a lower fuse for a host that sets no limit.
+    /// The per-turn model call limit. The default, 1000, is the same for every radian
+    /// command: the full-screen interface, `radian exec` (interactive or `-p`, attended or
+    /// not) and `radian acp`. radian-core's library default of 32 applies only to a program
+    /// that embeds radian-core and sets no limit; no radian command uses it.
     #[arg(long, value_name = "N", default_value_t = radian_host::DEFAULT_MAX_MODEL_CALLS)]
     max_model_calls: u32,
 
@@ -650,6 +652,66 @@ mod tests {
         let explicit =
             Cli::try_parse_from(["radian exec", "--model", "m", "--max-model-calls", "5"]).unwrap();
         assert_eq!(explicit.max_model_calls, 5);
+    }
+
+    /// `radian acp`'s per-turn model call limit without `--max-model-calls` is the shared host
+    /// value (1000), and that is the value its `--help` and the manual state: the help names
+    /// the default and says it applies to `radian acp` and to `-p` runs, and the `cli.md`
+    /// rows and `acp.md` name the same number. Mutations (T-0026-M1, M2): point the shared
+    /// flag's `default_value_t` at `radian_core::DEFAULT_MAX_MODEL_CALLS`, or drop
+    /// `radian acp` from its help → this fails.
+    #[test]
+    fn acps_default_model_call_limit_is_the_documented_one() {
+        let default = radian_host::DEFAULT_MAX_MODEL_CALLS;
+        assert_eq!(default, 1000);
+
+        let acp = AcpCli::try_parse_from(["radian acp"]).unwrap();
+        assert_eq!(acp.common.max_model_calls, default);
+        // The `Cli` the ACP server builds for its session carries the parsed value through.
+        let session_cli = Cli {
+            common: acp.common.clone(),
+            ..Default::default()
+        };
+        assert_eq!(session_cli.max_model_calls, default);
+        let explicit = AcpCli::try_parse_from(["radian acp", "--max-model-calls", "7"]).unwrap();
+        assert_eq!(explicit.common.max_model_calls, 7);
+
+        let help = AcpCli::command().render_long_help().to_string();
+        let flat = help.split_whitespace().collect::<Vec<_>>().join(" ");
+        let at = flat
+            .find("--max-model-calls")
+            .expect("acp help names the flag");
+        // The flag's entry runs to the next option's ` --`.
+        let entry = &flat[at..];
+        let entry = &entry[..entry[2..].find(" --").map_or(entry.len(), |end| end + 2)];
+        assert!(entry.contains(&format!("[default: {default}]")), "{entry}");
+        assert!(
+            entry.contains(&format!("The default, {default},")),
+            "{entry}"
+        );
+        assert!(entry.contains("`radian acp`"), "{entry}");
+        assert!(entry.contains("`-p`"), "{entry}");
+        assert!(entry.contains("no radian command uses it"), "{entry}");
+
+        let manifest = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let read = |name: &str| {
+            std::fs::read_to_string(manifest.join("../../docs/user").join(name)).unwrap()
+        };
+        let cli_md = read("cli.md");
+        let rows: Vec<&str> = cli_md
+            .lines()
+            .filter(|line| line.starts_with("| `--max-model-calls`"))
+            .collect();
+        assert_eq!(rows.len(), 2, "the TUI and the radian exec rows");
+        for row in rows {
+            assert!(row.contains(&format!("| `{default}` |")), "{row}");
+            assert!(row.contains("`radian acp`"), "{row}");
+        }
+        let acp_md = read("acp.md");
+        assert!(
+            acp_md.contains(&format!("a turn may make {default} model calls")),
+            "acp.md states the default"
+        );
     }
 
     /// User-facing `--help` text never names an ADR: render `radian exec --help` and
