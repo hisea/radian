@@ -20,7 +20,6 @@
 //! is radian's to change.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 /// The note's file name, in the root of the work tree.
 pub const PROGRESS_NOTE: &str = ".operad-progress.md";
@@ -79,10 +78,11 @@ pub fn exclude_progress_note(workspace: &Path) -> std::io::Result<NoteExclusion>
     Ok(NoteExclusion::Added(exclude))
 }
 
-/// One line of `git` output run in `dir`, or `None` when git fails or is missing.
+/// One line of `git -C dir` output, or `None` when git fails or is missing. The command comes
+/// from the shared host helper (ADR 0039 decision 3), so repository config runs nothing.
 fn git_line(dir: &Path, args: &[&str]) -> Option<String> {
-    let out = Command::new("git")
-        .current_dir(dir)
+    let out = radian_coding::host_git::host_git_command(dir)
+        .ok()?
         .args(args)
         .output()
         .ok()?;
@@ -100,6 +100,7 @@ fn canonical(path: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::Command;
 
     fn scratch(label: &str) -> crate::test_support::TempDir {
         crate::test_support::TempDir::with_label("radian-progress-note", label)
