@@ -935,3 +935,11 @@ Each mutation made by hand, `cargo nextest run -p radian-exec --test acp`, resto
 | T-0023-M6 | the steer id is the per-process counter alone (`acp-steer-<n>`), so a loaded session repeats an earlier process's id | `a_loaded_session_gets_a_new_steer_id_not_one_already_in_its_transcript` | ✅ failed |
 
 6/6 caught, none equivalent.
+
+## T-0025: `radian exec` lists operad's progress note in the exclude file
+
+| # | Mutation | Test that caught it | Result |
+|---|---|---|---|
+| T-0025-M3 | `open_host_session` no longer calls `exclude_progress_note` | `the_progress_note_is_excluded_and_a_resumed_run_reads_it` (no entry after the first run) | ✅ failed |
+
+1/1 caught.

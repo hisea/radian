@@ -33,6 +33,10 @@ Under tier `workspace`, the general session writes `.git`, **but code-executable
 
 `subagent` child sessions inherit the parent tier, narrow only. `.git` rules match the parent. No task-agent whole-read-only rule exists, and no `git_commit` tool exists.
 
+### 5. The host's one write to the exclude file: operad's progress note
+
+operad asks a worker near its time limit to write a progress note to `.operad-progress.md` in the worktree root and not to commit it; the next attempt reads it from there. `radian exec` and `radian acp`, started at the root of a git work tree, list `.operad-progress.md` once in that work tree's exclude file, so the note is ignored: `git status` does not show it, `git add -A` skips it, and a merge treats it as expendable. The note stays at its path, so a resumed run finds it. The exclude file's location is the one `git rev-parse --git-path info/exclude` names (the common directory's in a linked worktree), never a path built under `.git` by hand. A directory that is not a work tree's root is left alone. The write is the host's, outside the sandbox and the tiers; a failure is a warning on stderr and the session goes on. The full-screen interface does not do it.
+
 ## Constraints and Costs
 
 - Opened `.git` writes let the model rewrite history, delete branches, change the index. These are same-kind "workspace writable" risks in the sandbox. Safety rests on git reflogs and human review, never the sandbox.

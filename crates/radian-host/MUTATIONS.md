@@ -2379,3 +2379,14 @@ The mutation was applied by hand to `prompts/default.md` and restored afterwards
 | slim-tool-text-M1 | the first role rule goes back to "Use the file tools, not the shell, to read, search and change files." | ✅ 1 failed | `prompt::tests::the_builtin_default_role_carries_its_rules` |
 
 1/1 caught.
+
+## T-0025: operad's progress note in the work tree's exclude file
+
+Each mutation was applied by hand to `src/progress_note.rs`, run with `cargo nextest run -p radian-host progress_note`, and the file restored from a copy.
+
+| # | Mutation | Result | Test that caught it |
+|---|---|---|---|
+| T-0025-M1 | the "already listed" check never matches, so every run appends another entry | ✅ failed | `progress_note::tests::a_resumed_run_finds_its_note_and_adds_no_second_entry` |
+| T-0025-M2 | the exclude path is built by hand as `<workspace>/.git/info/exclude` instead of asked of git | ✅ failed | `progress_note::tests::the_first_run_excludes_the_note_through_git` (a linked worktree's `.git` is a file) |
+
+2/2 caught.

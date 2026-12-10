@@ -180,6 +180,12 @@ The waiting Stop verdicts are counted in `unhandled_stop_notices`; `unhandled_jo
 | `model_errors` | number | errors | `TurnFailed` records. |
 | `retries` | number | retries | the live `ModelRetrying` events this process saw (a retry is never a journal record); a resumed run counts only its own. |
 
+### operad's progress note
+
+operad asks a worker close to its time limit to write a progress note to `.operad-progress.md` in the worktree root, and the next attempt reads it from there. When `radian exec` (or `radian acp`) starts with its workspace at the root of a git work tree, it adds the line `.operad-progress.md` to that work tree's exclude file, once. The note itself stays in the worktree root, so a resumed run finds it at the same path; git ignores it, so `git status` does not list it, `git add -A` does not stage it, and merging another branch into the worktree is not blocked by it.
+
+The exclude file is the one `git rev-parse --git-path info/exclude` names: `.git/info/exclude` in an ordinary clone, the common directory's `info/exclude` in a linked worktree (shared by every worktree of the repository). A workspace that is a subdirectory of a work tree, or not in a repository, is left alone. If the file cannot be written, radian prints one `radian:` line to stderr and carries on. The full-screen `radian` does not do this. To undo it, delete the line from that file.
+
 ## `radian acp`
 
 `radian acp` serves the same session over the Agent Client Protocol on stdio.

@@ -43,6 +43,7 @@ pub mod observer;
 pub mod opencode_go;
 mod output;
 pub mod pending;
+pub mod progress_note;
 pub mod project;
 pub mod project_hooks;
 pub mod project_identity;
