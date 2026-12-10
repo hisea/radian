@@ -101,6 +101,26 @@ A value of `auto` in the file has no effect under `full`.
 Managing the session's own background jobs needs no approval, because the
 command was approved when it started.
 
+## Who is asked
+
+A question goes to whoever started the turn: you in the interface, the client
+under `radian acp`, the terminal in `radian exec`.
+Radian also writes notices of its own into a session: a background job's
+completion, a job that was running when the session stopped, a time-limit mark
+of `--turn-timeout-secs`, and a context file found mid-session.
+A notice never changes who is asked.
+A notice that joins a running turn leaves that turn's questions where they were.
+A turn a job notice opens by itself asks whoever the previous turn asked, so the
+work you started keeps asking you.
+A turn that has no one to ask still refuses every call that needs approval: a
+`Stop` hook's continuation turn, or a notice that opens a session's very first
+turn.
+The refusal starts `approval unavailable:` and tells the model to stop making
+changes that need approval, commit nothing new, and end the turn with a report
+of what is done and what still needs approval.
+A `PermissionRequest` hook can still answer on such a turn (see
+[`hooks`](hooks.md)).
+
 Allow named shell prefixes with `--allow-shell-command "<prefix>"`.
 Repeat the flag for more prefixes.
 Only a simple command matches.
