@@ -173,6 +173,8 @@ The startup trust question is never asked: an untrusted workspace loads an untru
 and prints the one-line notice, exactly as `radian exec` with piped input does. See
 [`permissions`](permissions.md) for `--trust`, `--no-trust` and the trust file.
 
+Like `radian exec`, `radian acp` started at a work tree's root lists operad's progress note in the work tree's exclude file; see [operad's progress note](cli.md#operads-progress-note).
+
 radian never calls the client's `fs/read_text_file`, `fs/write_text_file` or `terminal/*`.
 It reads and writes files with its own tools and starts its own shell under the same sandbox
 and permission rules as the other hosts.
