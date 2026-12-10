@@ -244,3 +244,14 @@ close cannot open a turn the teardown would drop. The mutation was applied in pl
 1/1 caught.
 | turn-time-notices-M1 | a turn with a time limit tells the model the time left at 50% and 80%: `TimeNotices::due` returns `None` once any mark is passed | ✅ 2 failed | `radian-runtime::driver::a_turn_with_a_time_limit_tells_the_model_the_time_that_is_left`, `a_step_that_passes_both_marks_sends_one_notice` (no `[time limit]` message in the next request) |
 | turn-time-notices-M2 | a mark is told once: the driver never calls `mark_sent` after the inject | ✅ 1 failed | `radian-runtime::driver::a_turn_with_a_time_limit_tells_the_model_the_time_that_is_left` (the request after the 70 s step holds a second notice) |
+
+## T-0028: a notice is rights-neutral (2026-12-10, branch `work/T-0028-job-notice-turn-approval`)
+
+Each mutation was applied by hand to `src/inbox.rs`, the `radian` binary rebuilt, the named test run, and the file restored from a copy.
+
+| # | Mutation | Result | Test that caught it |
+|---|---|---|---|
+| T-0028-M1 | `input_drained` reports a notice's `System` source too, so a job notice admitted mid-turn lowers the turn | ✅ 1 failed | `radian-exec::acp::a_job_notice_admitted_mid_turn_leaves_approvals_with_the_client` (the call after the notice never reached the client) |
+| T-0028-M2 | the claim's `queued` list keeps a waking notice's source | ✅ 1 failed | `radian-host::turn_source::a_notice_steered_into_a_user_turn_keeps_the_approver` |
+
+2/2 caught.

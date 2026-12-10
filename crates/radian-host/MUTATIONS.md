@@ -2390,3 +2390,13 @@ Each mutation was applied by hand to `src/progress_note.rs`, run with `cargo nex
 | T-0025-M2 | the exclude path is built by hand as `<workspace>/.git/info/exclude` instead of asked of git | ✅ failed | `progress_note::tests::the_first_run_excludes_the_note_through_git` (a linked worktree's `.git` is a file) |
 
 2/2 caught.
+
+## T-0028: a notice-opened turn keeps the previous turn's source
+
+The mutation was applied by hand to `src/hooks/mod.rs`, the `radian` binary rebuilt, run with `cargo nextest run -p radian-exec --test acp -E 'test(/notice/)'`, and the file restored from a copy.
+
+| # | Mutation | Result | Test that caught it |
+|---|---|---|---|
+| T-0028-M3 | the turn-claimed callback resets the source for a notice opener too (`if true` for `if !entry.is_notice()`) | ✅ 1 failed | `radian-exec::acp::a_wake_turn_opened_by_a_job_notice_asks_the_client` (no `session/request_permission` reached the client) |
+
+1/1 caught.

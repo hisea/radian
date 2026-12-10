@@ -512,14 +512,18 @@ impl Hooks for ContextHooks {
                     file.relative
                 ));
             }
-            let message = Message::User {
-                content: vec![ContentPart::text(file.block)],
-                meta: MessageMeta {
-                    id: None,
-                    source: Some(InputSource::System),
-                    origin: None,
+            // A notice (ADR 0011 L2): the file reaching the turn changes no one's rights.
+            let message = radian_runtime::mark_notice(
+                Message::User {
+                    content: vec![ContentPart::text(file.block)],
+                    meta: MessageMeta {
+                        id: None,
+                        source: Some(InputSource::System),
+                        origin: None,
+                    },
                 },
-            };
+                radian_runtime::Notice::ContextFile,
+            );
             if let Err(error) = self.inbox.inject(message, InputSource::System).await {
                 (self.warn)(&format!(
                     "could not append context file {}: {error}",

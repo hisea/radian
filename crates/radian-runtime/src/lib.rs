@@ -10,6 +10,7 @@
 mod config;
 mod driver;
 mod inbox;
+mod notice;
 #[cfg(test)]
 mod test_support;
 
@@ -21,3 +22,4 @@ pub use inbox::{
     CancelCause, Inbox, InboxEntry, InboxError, InputDrainedCallback, Lane, PendingWakeCallback,
     TurnClaimedCallback,
 };
+pub use notice::{NOTICE_KIND, Notice, is_notice, mark_notice, notice_message};

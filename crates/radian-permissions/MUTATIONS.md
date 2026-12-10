@@ -180,3 +180,11 @@ T-0020 (test-suite dedupe): `radian-tui`'s `pty_job_never_asks_for_approval` was
 | T-0020-M1 | `always_allowed()` no longer lists `job` | `profile::tests::job_is_allowed_in_every_tier`, `job::job_is_allowed_in_every_tier_without_a_prompt` | ✅ 2 failed |
 
 1/1 caught.
+
+T-0028: the refusal on a turn with no one to ask tells the model what to do.
+
+| id | mutation | test that fails | result |
+|---|---|---|---|
+| T-0028-M4 | `no_approver_reason` drops `NO_APPROVER_INSTRUCTION` from the denial | `radian-host::turn_source::a_turn_with_no_one_to_ask_still_refuses_and_says_what_to_do`, `a_notice_opening_a_fresh_sessions_first_turn_still_refuses` | ✅ 2 failed |
+
+1/1 caught.
