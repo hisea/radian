@@ -8,7 +8,9 @@
 
 # Worktrees for pi and radian task agents (ADR 0043 decision 1): one per branch, never committed.
 /.radian-worktrees/
-# Radian's per-workspace directory (project config.toml and hooks.json, ADR 0043 and 0045).
+# Radian's per-workspace directory: the project config.toml and hooks.json (ADR 0043 and 0045),
+# the jobs fallback `.radian/jobs`, scratch backups a mutation check copies source to
+# (`.radian/`, `.radian/mut/`), and older orchestrator state under `.radian/arc/`.
 # operad's `.operad-progress.md` is listed in the exclude file by `radian exec`/`radian acp`, not here.
 /.radian/
 
