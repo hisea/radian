@@ -38,7 +38,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use radian_core::{
-    CancellationToken, ContentPart, ToolConcurrency, ToolContext, ToolFailure, ToolOutput, ToolSpec,
+    CancellationToken, ContentPart, InputSource, ToolConcurrency, ToolContext, ToolFailure,
+    ToolOutput, ToolSpec,
 };
 use radian_sandbox::Sandbox;
 use serde::Deserialize;
@@ -205,6 +206,11 @@ pub enum JobEvent {
         /// [`OUTPUT_HINT`] (ADR 0039 decision 1): the output file is outside the workspace and
         /// unreadable by the sandbox, so this is not a path.
         output: String,
+        /// The effective source of the turn that started the job, read from the host's
+        /// [`StarterProbe`] at the start. `None` when the host installed no probe or the
+        /// turn had no source. The host gives the job's completion notice this source, so
+        /// the turn the notice opens asks whoever started the job (ADR 0011 L2).
+        starter: Option<InputSource>,
     },
     Settled {
         id: String,
@@ -215,6 +221,11 @@ pub enum JobEvent {
         notify: bool,
     },
 }
+
+/// Reads the effective source of the turn running now. The host installs one with
+/// [`Jobs::set_starter_probe`]; [`Jobs::start`] calls it once, synchronously, so a job
+/// records the turn that started it and never a later one.
+pub type StarterProbe = Arc<dyn Fn() -> Option<InputSource> + Send + Sync>;
 
 /// The registry, per session.
 pub struct Jobs {
@@ -232,6 +243,8 @@ struct JobsInner {
     dir: PathBuf,
     state: Mutex<JobsState>,
     events: tokio::sync::broadcast::Sender<JobEvent>,
+    /// The host's turn-source reader, if any (see [`StarterProbe`]).
+    starter: Mutex<Option<StarterProbe>>,
 }
 
 #[derive(Default)]
@@ -258,6 +271,7 @@ impl Jobs {
                 dir: dir.into(),
                 state: Mutex::new(JobsState::default()),
                 events,
+                starter: Mutex::new(None),
             }),
             harden_git: false,
         }
@@ -274,6 +288,16 @@ impl Jobs {
     /// Whether shell children carry the host git hardening (ADR 0039 decision 5).
     pub(crate) fn git_hardening(&self) -> bool {
         self.harden_git
+    }
+
+    /// Installs the reader [`Jobs::start`] uses to record the starting turn's source in
+    /// [`JobEvent::Started`]. `None` removes it.
+    pub fn set_starter_probe(&self, probe: Option<StarterProbe>) {
+        *self
+            .inner
+            .starter
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner()) = probe;
     }
 
     /// The directory this registry writes its output files to.
@@ -399,10 +423,17 @@ impl Jobs {
         state.order.push(id.clone());
         state.jobs.insert(id.clone(), Arc::clone(&cell));
         drop(state);
+        let probe = self
+            .inner
+            .starter
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .clone();
         let _ = self.inner.events.send(JobEvent::Started {
             id: id.clone(),
             command: first_line(command),
             output: OUTPUT_HINT.to_owned(),
+            starter: probe.and_then(|probe| probe()),
         });
 
         {

@@ -943,7 +943,34 @@ Each mutation made by hand, `cargo nextest run -p radian-exec --test acp`, resto
 | T-0025-M3 | `open_host_session` no longer calls `exclude_progress_note` | `the_progress_note_is_excluded_and_a_resumed_run_reads_it` (no entry after the first run) | ✅ failed |
 
 1/1 caught.
+
+## T-0026: `radian exec` and `radian acp` default `--max-model-calls` to 1000
+
+Each mutation made by hand, `cargo nextest run -p radian-exec --lib`, restored afterwards.
+
+| # | Mutation | Test that caught it | Result |
+|---|---|---|---|
 | T-0026-M1 | the shared `--max-model-calls` default is `radian_core::DEFAULT_MAX_MODEL_CALLS` (32) instead of `radian_host::DEFAULT_MAX_MODEL_CALLS` | `tests::acps_default_model_call_limit_is_the_documented_one` (`radian acp`'s default is 32, not 1000) | ✅ failed |
 | T-0026-M2 | the flag's help no longer names `radian acp` | `tests::acps_default_model_call_limit_is_the_documented_one` | ✅ failed |
 
 2/2 caught, none equivalent.
+
+## T-0029: `--max-model-calls` reaches the turn `radian acp` runs
+
+Mutation made by hand, `cargo build -p radian-tui --bin radian` and `cargo nextest run -p radian-exec --test acp the_model_call_limit`, restored afterwards.
+
+| # | Mutation | Test that caught it | Result |
+|---|---|---|---|
+| T-0029-M1 | the ACP open-session path sets the session's `max_model_calls` to `radian_core::DEFAULT_MAX_MODEL_CALLS` after copying the process's arguments | `the_model_call_limit_reaches_the_acp_turn` (`end_turn` after three calls, not `max_turn_requests` after two) | ✅ failed |
+
+1/1 caught.
+
+## T-0029: a job's wake turn after a `Stop` continuation still asks the ACP client
+
+Mutation made by hand, `cargo build -p radian-tui --bin radian` and `cargo nextest run -p radian-exec --test acp a_job_wake_turn_after`, restored afterwards.
+
+| # | Mutation | Test that caught it | Result |
+|---|---|---|---|
+| T-0029-M5 | `open_session` installs no starter probe on the jobs registry | `a_job_wake_turn_after_a_stop_continuation_still_asks_the_client` (no `session/request_permission` arrives; the read times out) | ✅ failed |
+
+1/1 caught.

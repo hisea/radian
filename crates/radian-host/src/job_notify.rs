@@ -22,14 +22,14 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
 
 use radian_coding::{JobEvent, Jobs};
-use radian_core::{InputSource, Message};
+use radian_core::{InputSource, Message, MessageId};
 use radian_runtime::{Inbox, RuntimeEvents};
 use radian_session::{EventData, RuntimeEvent, Session, SessionJournal};
 use std::path::PathBuf;
 use tokio::sync::Notify;
 
 use super::wake_gate::WakeGate;
-use crate::hooks::HooksWarning;
+use crate::hooks::{HooksWarning, NoticeStarters};
 
 /// The most output bytes a completion message inlines (ADR 0037 decision 5; omp's
 /// `ASYNC_INLINE_RESULT_MAX_CHARS` idea). 4 KiB is the tail of a failing build between two
@@ -124,6 +124,30 @@ pub struct JobNotifier {
     settled_handled: AtomicU64,
     /// Bumped after every fully handled settle, so a waiter sees each delivery.
     settled_signal: Arc<Notify>,
+    /// Each running job's starter (the effective source of the turn that started it, from
+    /// [`JobEvent::Started`]), removed at its settle.
+    starters: std::sync::Mutex<HashMap<String, InputSource>>,
+    /// Where a completion notice's starter is recorded under the notice's message id, so
+    /// the turn the notice opens asks whoever started the job (ADR 0011 L2). Set by the
+    /// host with [`JobNotifier::set_notice_starters`]; without it a wake turn keeps the
+    /// previous turn's source.
+    notice_starters: std::sync::Mutex<Option<NoticeStarters>>,
+}
+
+/// A fresh id for a completion notice, so its starter can be found when it opens a turn.
+fn notice_message_id() -> MessageId {
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_nanos())
+        .unwrap_or(0);
+    let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+    MessageId(format!(
+        "job-notice-{:x}{:x}{:x}",
+        std::process::id(),
+        nanos,
+        seq
+    ))
 }
 
 impl JobNotifier {
@@ -150,7 +174,17 @@ impl JobNotifier {
             diagnostics_dir: std::sync::Mutex::new(None),
             settled_handled: AtomicU64::new(0),
             settled_signal: Arc::new(Notify::new()),
+            starters: std::sync::Mutex::new(HashMap::new()),
+            notice_starters: std::sync::Mutex::new(None),
         })
+    }
+
+    /// Hands the notifier the session's [`NoticeStarters`] map (the command hooks own it).
+    pub fn set_notice_starters(&self, starters: NoticeStarters) {
+        *self
+            .notice_starters
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner()) = Some(starters);
     }
 
     /// Spawns the subscriber on `runtime`. It ends when the registry is dropped (a session
@@ -318,7 +352,14 @@ impl JobNotifier {
                 id,
                 command,
                 output,
+                starter,
             } => {
+                if let Some(starter) = starter {
+                    self.starters
+                        .lock()
+                        .unwrap_or_else(|poison| poison.into_inner())
+                        .insert(id.clone(), starter);
+                }
                 let record = RuntimeEvent::BackgroundJobStarted {
                     job_id: id,
                     command,
@@ -340,14 +381,38 @@ impl JobNotifier {
                 };
                 let _ = self.journal.append_runtime_event(record.clone()).await;
                 self.events.on_runtime_event(&record);
+                let starter = self
+                    .starters
+                    .lock()
+                    .unwrap_or_else(|poison| poison.into_inner())
+                    .remove(&id);
                 if !notify {
                     self.note_handled();
                     return;
                 }
-                let text = radian_runtime::notice_message(
+                let mut text = radian_runtime::notice_message(
                     radian_runtime::Notice::JobSettled,
                     self.completion_message(&id, &state, duration_ms),
                 );
+                // The turn this notice opens asks whoever started the job: its starter is
+                // recorded under the notice's id before the enqueue, so the claim finds it.
+                // A notice a running turn absorbs leaves its entry behind; it is never
+                // claimed and costs one map entry per job.
+                let notice_starters = self
+                    .notice_starters
+                    .lock()
+                    .unwrap_or_else(|poison| poison.into_inner())
+                    .clone();
+                if let (Some(starter), Some(notice_starters)) = (starter, notice_starters) {
+                    let message_id = notice_message_id();
+                    if let Message::User { meta, .. } = &mut text {
+                        meta.id = Some(message_id.clone());
+                    }
+                    notice_starters
+                        .lock()
+                        .unwrap_or_else(|poison| poison.into_inner())
+                        .insert(message_id, starter);
+                }
                 let source = InputSource::System;
                 if self.turn_running.load(Ordering::SeqCst) {
                     // Busy: a pending-wake notice (ADR 0011). Absorbed by the

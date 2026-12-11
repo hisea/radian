@@ -1180,3 +1180,36 @@ async fn a_killed_background_job_gets_no_hint() {
 
     session.shutdown_jobs();
 }
+
+/// T-0029: a job records the effective source of the turn that started it. The probe is
+/// read once, at the start, so a later change of the turn's source does not move it.
+/// Mutation (T-0029-M3): send `starter: None` in `Jobs::start` → this fails.
+#[tokio::test]
+async fn a_started_job_records_the_starting_turns_source() {
+    use std::sync::{Arc, Mutex};
+    let dir = TempDir::new("jobs-starter");
+    let root = dir.file("ws");
+    std::fs::create_dir_all(&root).unwrap();
+    let tools = transparent_tools(&root);
+    let session = tools.open_session().await.expect("session");
+    let source = Arc::new(Mutex::new(Some(radian_core::InputSource::User)));
+    let probe_source = Arc::clone(&source);
+    session
+        .jobs()
+        .set_starter_probe(Some(Arc::new(move || *probe_source.lock().unwrap())));
+    let mut events = session.jobs().subscribe();
+
+    let (id, _) = start(&session, "sleep 0.2", None).await;
+    *source.lock().unwrap() = Some(radian_core::InputSource::System);
+    match tokio::time::timeout(Duration::from_secs(15), events.recv()).await {
+        Ok(Ok(JobEvent::Started {
+            id: started,
+            starter,
+            ..
+        })) => {
+            assert_eq!(started, id);
+            assert_eq!(starter, Some(radian_core::InputSource::User));
+        }
+        other => panic!("expected the start event: {other:?}"),
+    }
+}

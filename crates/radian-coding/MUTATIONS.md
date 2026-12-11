@@ -1107,3 +1107,13 @@ and the line restored afterwards.
 | slim-tool-text-M3 | the `job` description regains the signal-timing and finished-job sentences | ✅ 1 failed | `shell::tests::the_shell_and_job_specs_fit_the_prefix_budget` (over the 1,150 B cap) |
 
 3/3 caught.
+
+## T-0029: a background job records the source of the turn that started it
+
+Mutation made by hand, `cargo nextest run -p radian-coding --test jobs a_started_job_records`, restored afterwards.
+
+| # | Mutation | Result | Test that caught it |
+|---|---|---|---|
+| T-0029-M3 | `Jobs::start` sends `starter: None` instead of the probe's answer | ✅ failed | `a_started_job_records_the_starting_turns_source` |
+
+1/1 caught.

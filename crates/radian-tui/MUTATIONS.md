@@ -3737,3 +3737,11 @@ T-0020 (test-suite dedupe): the pty tests removed in this task were replaced by 
 | T-0020-M2 | `/fork` no longer checks `TurnState::Running` | `update::fork_is_refused_while_a_turn_runs` (replaces `pty_fork_refuses_while_a_turn_runs`) | ✅ 1 failed |
 
 2/2 caught.
+
+T-0029 (`--max-model-calls` help): the mutation was applied by hand, `cargo nextest run -p radian-tui --lib the_model_call_limit_help` was run, and the code was restored.
+
+| id | mutation | test that fails | result |
+|---|---|---|---|
+| T-0029-M2 | the TUI `--max-model-calls` help no longer names `radian acp` | `cli::tests::the_model_call_limit_help_names_the_shared_default_and_its_commands` | ✅ 1 failed |
+
+1/1 caught.

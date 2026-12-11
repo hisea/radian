@@ -464,6 +464,9 @@ pub struct CommandHooks {
     /// A user message clears the map ([`CommandHooks::reset_wakes`]): a continuation still
     /// queued when the user speaks is no longer a continuation.
     pending_continuations: Arc<std::sync::Mutex<HashMap<MessageId, bool>>>,
+    /// The source of whoever started the work a queued notice reports, by the notice's
+    /// message id (see [`NoticeStarters`]). Shared with the job notifier, which fills it.
+    notice_starters: NoticeStarters,
     /// What opened the turn now running, read once at that turn's own `on_turn_end`
     /// (`stop_hook_active` on its `Stop` stdin, and the idle-continuation count). A
     /// non-completed turn clears it; a user message does not touch a turn that already
@@ -538,6 +541,15 @@ fn continuation_message_id() -> MessageId {
     MessageId(format!("stop-{:x}{:x}{:x}", std::process::id(), nanos, seq))
 }
 
+/// A notice's starter: the effective source of the turn that started the work a queued
+/// notice reports, keyed by the notice's message id. The job notifier records a job's
+/// completion notice here before it enqueues it; the turn-claimed observer removes the
+/// entry when that notice opens a turn and starts the turn with that source, so a wake turn
+/// asks whoever started the job even when other turns ran in between (ADR 0011 L2). A notice
+/// with no entry (a time mark, an intent-stop continuation, a job started before a restart)
+/// keeps the source the previous turn ended with.
+pub type NoticeStarters = Arc<std::sync::Mutex<HashMap<MessageId, InputSource>>>;
+
 /// Installs the inbox's turn-claimed observer: the id of each message that opens a turn
 /// is looked up in the pending continuation map, and the verdict that drove it becomes
 /// the running turn's provenance. A claim of any other input clears it (a new turn). It is
@@ -552,6 +564,7 @@ fn install_turn_claimed_callback(
     pending: Arc<std::sync::Mutex<HashMap<MessageId, bool>>>,
     turn_continuation: Arc<AtomicU8>,
     turn_source_hooks: Arc<std::sync::Mutex<Option<Weak<PermissionHooks>>>>,
+    notice_starters: NoticeStarters,
 ) {
     let source_hooks = Arc::clone(&turn_source_hooks);
     inbox.set_turn_claimed_callback(Some(Arc::new(
@@ -568,12 +581,25 @@ fn install_turn_claimed_callback(
                 .and_then(Weak::upgrade);
             if let Some(hooks) = hooks {
                 // A notice (a job completion, a time mark: radian's own input) is
-                // rights-neutral: a turn it opens keeps the effective source the previous
-                // turn ended with, because the work it reports belongs to whoever started
-                // it — an ACP client's or a TUI user's turn keeps its approver (ADR 0011
-                // L2). A fresh session has no source yet, so a notice that opens its first
-                // turn stays non-human (fail closed).
-                if !entry.is_notice() {
+                // rights-neutral: the work it reports belongs to whoever started it, so a
+                // turn it opens runs with that starter's source — a job's completion notice
+                // carries the source of the turn that started the job ([`NoticeStarters`]),
+                // so an ACP client's or a TUI user's job keeps its approver even after a
+                // non-human turn ran in between (ADR 0011 L2). A notice with no recorded
+                // starter keeps the effective source the previous turn ended with; a fresh
+                // session has no source yet, so such a notice that opens its first turn
+                // stays non-human (fail closed).
+                if entry.is_notice() {
+                    let starter = entry.message.meta().id.as_ref().and_then(|id| {
+                        notice_starters
+                            .lock()
+                            .unwrap_or_else(|poison| poison.into_inner())
+                            .remove(id)
+                    });
+                    if let Some(starter) = starter {
+                        hooks.set_turn_source(Some(starter));
+                    }
+                } else {
                     hooks.set_turn_source(Some(entry.source));
                 }
                 for source in queued {
@@ -646,11 +672,13 @@ impl CommandHooks {
         let turn_continuation = Arc::new(AtomicU8::new(Continuation::None.as_u8()));
         let turn_source_hooks: Arc<std::sync::Mutex<Option<Weak<PermissionHooks>>>> =
             Arc::new(std::sync::Mutex::new(None));
+        let notice_starters: NoticeStarters = Arc::new(std::sync::Mutex::new(HashMap::new()));
         install_turn_claimed_callback(
             inbox,
             Arc::clone(&pending_continuations),
             Arc::clone(&turn_continuation),
             Arc::clone(&turn_source_hooks),
+            Arc::clone(&notice_starters),
         );
         Self {
             pre: compile_layered(
@@ -707,6 +735,7 @@ impl CommandHooks {
             goal: Arc::new(std::sync::Mutex::new(None)),
             loop_active: Arc::new(AtomicBool::new(false)),
             pending_continuations,
+            notice_starters,
             turn_continuation,
             turn_source_hooks,
             hook_idle: Arc::new(AtomicU32::new(0)),
@@ -762,6 +791,12 @@ impl CommandHooks {
             .jobs
             .lock()
             .unwrap_or_else(|poison| poison.into_inner()) = jobs.map(Arc::downgrade);
+    }
+
+    /// The map the job notifier records each completion notice's starter in (see
+    /// [`NoticeStarters`]). The host hands it to the notifier once, at session open.
+    pub fn notice_starters(&self) -> NoticeStarters {
+        Arc::clone(&self.notice_starters)
     }
 
     /// The permission layer whose turn source the claimed-input observer resets. The host

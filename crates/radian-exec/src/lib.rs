@@ -669,12 +669,8 @@ mod tests {
 
         let acp = AcpCli::try_parse_from(["radian acp"]).unwrap();
         assert_eq!(acp.common.max_model_calls, default);
-        // The `Cli` the ACP server builds for its session carries the parsed value through.
-        let session_cli = Cli {
-            common: acp.common.clone(),
-            ..Default::default()
-        };
-        assert_eq!(session_cli.max_model_calls, default);
+        // That the turn a `session/prompt` runs obeys the parsed value is shown end to end by
+        // `tests/acp.rs`'s `the_model_call_limit_reaches_the_acp_turn`.
         let explicit = AcpCli::try_parse_from(["radian acp", "--max-model-calls", "7"]).unwrap();
         assert_eq!(explicit.common.max_model_calls, 7);
 

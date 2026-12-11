@@ -100,6 +100,7 @@ async fn start_and_settle_reach_the_live_runtime_sink() {
             id: "job-1".into(),
             command: "make test".into(),
             output: OUTPUT_HINT.into(),
+            starter: None,
         })
         .await;
     notifier.deliver(settled("job-1", false)).await;
@@ -457,6 +458,7 @@ async fn the_start_and_settle_records_are_written() {
             id: "job-1".into(),
             command: "cargo test".into(),
             output: ".radian/jobs/job-1.out".into(),
+            starter: None,
         })
         .await;
     notifier.deliver(settled("job-1", true)).await;
@@ -504,6 +506,7 @@ async fn orphan_jobs_reports_a_start_without_a_settle() {
             id: "job-1".into(),
             command: "cargo test".into(),
             output: ".radian/jobs/job-1.out".into(),
+            starter: None,
         })
         .await;
     notifier
@@ -511,6 +514,7 @@ async fn orphan_jobs_reports_a_start_without_a_settle() {
             id: "job-2".into(),
             command: "sleep 600".into(),
             output: ".radian/jobs/job-2.out".into(),
+            starter: None,
         })
         .await;
     notifier.deliver(settled("job-1", false)).await;

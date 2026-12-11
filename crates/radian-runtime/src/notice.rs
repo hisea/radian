@@ -4,9 +4,11 @@
 //!
 //! A notice is enqueued with source `System`, like every host-written input, and it is
 //! **rights-neutral** (ADR 0011 L2): admitted into a turn it neither raises nor lowers the
-//! turn's effective source, and a turn it opens keeps the effective source the previous turn
-//! ended with. The work a notice reports belongs to whoever started that work, so a notice
-//! must not change who can approve the next call. The marker is the message's
+//! turn's effective source. The work a notice reports belongs to whoever started that work,
+//! so a notice must not change who can approve the next call: a turn a job's completion
+//! notice opens runs with the source of the turn that started the job (the host records it
+//! at the start), and a turn any other notice opens keeps the effective source the previous
+//! turn ended with. The marker is the message's
 //! `origin = {"kind": "notice", "notice": "<what>"}` (ADR 0006), so it is durable and a
 //! resumed session still knows a notice from any other `System` input. A `System` input
 //! without the marker (a hook's `Stop` continuation, a hook's added context) still lowers.

@@ -168,10 +168,16 @@ the status `pending` and the locations.
   wake turn runs at once rather than holding the notice for the client's next prompt: the
   client started the job and is attached to hear the result (the wake turn already streams its
   `session/update`s to it), a client that never prompts again would otherwise strand the
-  notice and the work it reports, and the rights a notice-opened turn gets are exactly the
-  ones the client's last turn ended with, never more. Only a turn that really has no one to
-  ask — a `Stop` hook's continuation, or a notice that opens a fresh session's first turn — refuses,
-  with the `approval unavailable:` reason of ADR 0011 L2.
+  notice and the work it reports, and the rights the wake turn gets are exactly the ones the
+  turn that started the job had when the job started, never more. That holds when other
+  turns ran in between: a `Stop` hook's continuation between the job's start and its notice
+  does not take the wake turn's approver away. The intent-stop validator's continuation
+  keeps the rights the client's turn before it ended with. A turn that has no one to ask
+  refuses with the `approval unavailable:` reason of ADR 0011 L2: a `Stop` hook's
+  continuation, a notice that opens a fresh session's first turn, the wake turn of a job a
+  turn with no one to ask started (including a client turn already lowered by a hook's
+  added context or another non-human input before it started the job), and any other
+  notice-opened turn whose previous turn ended lowered.
 - An `ask_user` request is asked one question at a time. A question's options become the
   permission options, and a selected option becomes the answer. A "Decline" option maps to
   `PromptError::Declined`. `request_permission` carries one selection and no free text, so a
