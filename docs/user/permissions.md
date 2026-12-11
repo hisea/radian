@@ -111,12 +111,15 @@ of `--turn-timeout-secs`, a context file found mid-session, and the built-in
 stop validator's own continuation (see [`hooks`](hooks.md)).
 A notice never changes who is asked.
 A notice that joins a running turn leaves that turn's questions where they were.
-A turn a notice opens by itself (a job's completion, or the stop validator's
-continuation) asks whoever the previous turn asked, so the work you started keeps
+A turn a job's completion opens by itself asks whoever the turn that started the
+job could ask, even when other turns ran in between, so a job you started keeps
 asking you.
+A turn the stop validator's continuation or another notice opens by itself asks
+whoever the previous turn asked.
 A turn that has no one to ask still refuses every call that needs approval: a
-`Stop` hook's continuation turn (also one the stop validator's text joins), or a
-notice that opens a session's very first turn.
+`Stop` hook's continuation turn (also one the stop validator's text joins), a
+notice that opens a session's very first turn, or the wake turn of a job that
+such a turn started.
 The refusal starts `approval unavailable:` and tells the model to stop making
 changes that need approval, commit nothing new, and end the turn with a report
 of what is done and what still needs approval.

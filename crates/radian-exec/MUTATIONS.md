@@ -964,3 +964,13 @@ Mutation made by hand, `cargo build -p radian-tui --bin radian` and `cargo nexte
 | T-0029-M1 | the ACP open-session path sets the session's `max_model_calls` to `radian_core::DEFAULT_MAX_MODEL_CALLS` after copying the process's arguments | `the_model_call_limit_reaches_the_acp_turn` (`end_turn` after three calls, not `max_turn_requests` after two) | ✅ failed |
 
 1/1 caught.
+
+## T-0029: a job's wake turn after a `Stop` continuation still asks the ACP client
+
+Mutation made by hand, `cargo build -p radian-tui --bin radian` and `cargo nextest run -p radian-exec --test acp a_job_wake_turn_after`, restored afterwards.
+
+| # | Mutation | Test that caught it | Result |
+|---|---|---|---|
+| T-0029-M5 | `open_session` installs no starter probe on the jobs registry | `a_job_wake_turn_after_a_stop_continuation_still_asks_the_client` (no `session/request_permission` arrives; the read times out) | ✅ failed |
+
+1/1 caught.

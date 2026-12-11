@@ -512,8 +512,10 @@ the ordinary path follows: the approval prompt on a turn from you, or a denial
 when nobody can be asked (a `Stop` hook's continuation turn, a turn a job notice opens
 as a session's very first turn, or `radian exec` without a terminal). A job
 notice, the built-in stop validator's own continuation, or another notice radian
-writes itself never changes who is asked: a turn
-it joins or opens asks whoever the previous turn asked (see
+writes itself never changes who is asked: a turn it joins keeps its own
+approver, a turn a job's completion opens asks whoever the turn that started the
+job could ask, and a turn another notice opens asks whoever the previous turn
+asked (see
 [`permissions`](permissions.md#who-is-asked)). `allow` here answers a question the rules
 already asked. It does not lift a `deny` rule, and does not skip the sandbox.
 

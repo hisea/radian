@@ -2996,3 +2996,103 @@ async fn an_intent_stop_continuation_turn_asks_the_client() {
     let (code, stderr) = acp.finish().await;
     assert_eq!(code, 0, "{stderr}");
 }
+
+/// T-0029: the wake turn a job notice opens asks whoever started the job, even when a turn
+/// with no one to ask ran in between. The client's prompt starts the job, a `Stop` hook's
+/// continuation (a non-human turn) runs after it, and the job's wake turn still sends its
+/// question to the client. Mutation (T-0029-M5): `open_session` installs no starter probe on
+/// the jobs registry → the wake turn keeps the continuation's source, its call is refused
+/// without asking, and no `session/request_permission` arrives.
+#[tokio::test]
+async fn a_job_wake_turn_after_a_stop_continuation_still_asks_the_client() {
+    let server = MockServer::start(vec![
+        bg_reply("call-bg", "while [ ! -f go ]; do sleep 0.05; done"),
+        text_reply("ONE"),
+        text_reply("TWO"),
+        tool_reply(
+            "call-wake",
+            "shell",
+            json!({ "command": "touch after-wake" }),
+        ),
+        text_reply("WAKE"),
+    ])
+    .await;
+    let env = Env::fresh("job-starter-wake");
+    // The `Stop` hook continues once: the first turn's end opens a continuation turn, and
+    // every later turn end passes.
+    let marker = env.home.join("stop-once");
+    let config = env.home.join("hooks.toml");
+    std::fs::write(
+        &config,
+        format!(
+            "schema_version = 1\n[[hooks.Stop]]\n[[hooks.Stop.hooks]]\ntype = \"command\"\n\
+             command = \"[ -f '{0}' ] && exit 0; touch '{0}'; echo 'keep going' >&2; exit 2\"\n",
+            marker.display()
+        ),
+    )
+    .unwrap();
+    let mut acp = Acp::spawn(
+        &[
+            "--model",
+            "m",
+            "--base-url",
+            &server.base_url,
+            "--config",
+            config.to_str().unwrap(),
+            "--workspace",
+            env.workspace.to_str().unwrap(),
+            "--approval",
+            "always",
+        ],
+        &env,
+    );
+    acp.initialize().await;
+    let new = acp.new_session(&env.workspace).await;
+    let session = new["result"]["sessionId"]
+        .as_str()
+        .expect("a session id")
+        .to_owned();
+    let path = env.sessions.join(format!("{session}.jsonl"));
+
+    let first = acp
+        .prompt(&session, "start the job", Decision::Select("allow_once"))
+        .await;
+    assert_eq!(first.result()["_meta"]["radian"]["text"], "ONE");
+    // The continuation turn runs and ends before the job settles, so the wake turn's
+    // previous turn is the non-human one.
+    wait_for_event(
+        &path,
+        "the continuation turn's end",
+        "TurnFinished",
+        |event| event["data"]["turn_id"] == "t-2",
+    )
+    .await;
+    std::fs::write(env.workspace.join("go"), "").unwrap();
+
+    let permission = loop {
+        let message = acp.read().await;
+        if message["method"] == "session/request_permission" {
+            break message;
+        }
+    };
+    assert_eq!(
+        permission["params"]["toolCall"]["toolCallId"], "call-wake",
+        "{permission}"
+    );
+    acp.write(json!({
+        "jsonrpc": "2.0",
+        "id": permission["id"].clone(),
+        "result": {"outcome": {"outcome": "selected", "optionId": "allow_once"}},
+    }))
+    .await;
+    wait_for_event(&path, "the wake turn's end", "TurnFinished", |event| {
+        event["data"]["turn_id"] == "t-3"
+    })
+    .await;
+    let resolved = permission_resolved(&path, "call-wake");
+    assert_eq!(resolved["decision"], "allow", "{resolved}");
+    assert_eq!(resolved["approver"], "user", "{resolved}");
+    assert!(env.workspace.join("after-wake").exists());
+    let (code, stderr) = acp.finish().await;
+    assert_eq!(code, 0, "{stderr}");
+}

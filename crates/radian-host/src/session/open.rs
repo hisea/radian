@@ -630,6 +630,15 @@ pub async fn open_session(
             wake_warning,
             notice_lost_warning,
         );
+        // ADR 0011 L2: a job records the effective source of the turn that started it, and
+        // its completion notice carries that source to the turn it opens, so a wake turn
+        // asks whoever started the job even when a non-human turn ran in between. The
+        // probe holds the permission layer weakly, like the turn-claimed observer.
+        let probe_hooks = Arc::downgrade(&hooks);
+        jobs.set_starter_probe(Some(Arc::new(move || {
+            probe_hooks.upgrade().and_then(|hooks| hooks.turn_source())
+        })));
+        notifier.set_notice_starters(command_hooks.notice_starters());
         // ADR 0011: a stranded notice that opens the next turn counts one
         // wake. The inbox fires the callback without holding its lock, and the `Weak`
         // keeps the inbox from owning the session's notifier (which owns the inbox).

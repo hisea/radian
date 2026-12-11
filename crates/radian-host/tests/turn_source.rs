@@ -74,6 +74,21 @@ fn hooks(
     Arc<PermissionHooks>,
     Arc<AllowForSession>,
 ) {
+    let (inbox, permissions, approver, _commands) = hooks_and_commands(workspace, label);
+    (inbox, permissions, approver)
+}
+
+/// [`hooks`], also returning the command hooks (whose notice-starter map a job notifier
+/// shares).
+fn hooks_and_commands(
+    workspace: &Path,
+    label: &str,
+) -> (
+    Arc<radian_runtime::Inbox>,
+    Arc<PermissionHooks>,
+    Arc<AllowForSession>,
+    Arc<CommandHooks>,
+) {
     let inbox = radian_runtime::Inbox::new(16);
     let commands = Arc::new(CommandHooks::new(
         &radian_host::config::HooksConfig::default(),
@@ -106,7 +121,7 @@ fn hooks(
         Arc::new(NoopAudit),
     ));
     commands.set_turn_source_hooks(Arc::downgrade(&permissions));
-    (inbox, permissions, approver)
+    (inbox, permissions, approver, commands)
 }
 
 /// A `User` turn earns the grant this test then tries to reuse.
@@ -333,6 +348,140 @@ async fn a_notice_opening_a_fresh_sessions_first_turn_still_refuses() {
         .unwrap();
     inbox.claim_next_turn().await.expect("the wake turn");
     assert_eq!(permissions.turn_source(), None);
+    let decision = permissions
+        .before_tool_call(&context(), &fresh_write_call(workspace.path()))
+        .await
+        .unwrap();
+    assert_no_approver_denial(&decision);
+    assert_eq!(approver.calls(), 0);
+}
+
+/// A job notifier on `inbox` whose completion notices record their starter in `commands`'
+/// map, as `open_session` wires it. The driver is idle, so a settle wakes a turn.
+fn job_notifier(
+    dir: &Path,
+    inbox: &Arc<radian_runtime::Inbox>,
+    commands: &CommandHooks,
+) -> (Arc<radian_host::JobNotifier>, Arc<radian_coding::Jobs>) {
+    let jobs = Arc::new(radian_coding::Jobs::new(dir.join("jobs")));
+    let journal = Arc::new(
+        radian_session::SessionJournal::create(
+            dir.join("s.jsonl"),
+            "sid",
+            radian_session::SessionCreatedData::new(
+                "/work/example",
+                json!({"provider": "example", "model": "m-1"}),
+            ),
+        )
+        .unwrap(),
+    );
+    let notifier = radian_host::JobNotifier::new(
+        Arc::clone(&jobs),
+        Arc::clone(inbox),
+        journal,
+        Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        Arc::new(|_: &radian_session::RuntimeEvent| {}),
+        Arc::new(|_: &str| {}),
+        Arc::new(|_: &str| {}),
+    );
+    notifier.set_notice_starters(commands.notice_starters());
+    (notifier, jobs)
+}
+
+fn job_started(id: &str, starter: Option<InputSource>) -> radian_coding::JobEvent {
+    radian_coding::JobEvent::Started {
+        id: id.into(),
+        command: "make test".into(),
+        output: radian_coding::OUTPUT_HINT.into(),
+        starter,
+    }
+}
+
+fn job_settled(id: &str) -> radian_coding::JobEvent {
+    radian_coding::JobEvent::Settled {
+        id: id.into(),
+        state: radian_coding::JobState::Exited(0),
+        duration_ms: 10,
+        notify: true,
+    }
+}
+
+/// T-0029: the wake turn a job's completion notice opens asks whoever started the job, not
+/// whoever ran the turn before it. A `User` turn starts the job, a `Stop` continuation turn
+/// (no one to ask) runs in between, and the wake turn still reaches the approver.
+/// Mutation (T-0029-M4): the turn-claimed observer ignores the recorded starter → the wake
+/// turn keeps the continuation's `System` source and this fails.
+#[tokio::test]
+async fn a_job_wake_turn_asks_whoever_started_the_job_after_a_non_human_turn() {
+    let workspace = common::TempDir::canonical("radian-turn-source-job-starter");
+    let (inbox, permissions, approver, commands) =
+        hooks_and_commands(workspace.path(), "job-starter");
+    let (notifier, _jobs) = job_notifier(workspace.path(), &inbox, &commands);
+
+    inbox
+        .followup(Message::user("start the build"), InputSource::User)
+        .await
+        .unwrap();
+    inbox.claim_next_turn().await.expect("the user's turn");
+    notifier
+        .deliver(job_started("job-1", permissions.turn_source()))
+        .await;
+    inbox.turn_ended();
+
+    inbox
+        .followup(Message::user("[stop hook] keep going"), InputSource::System)
+        .await
+        .unwrap();
+    inbox
+        .claim_next_turn()
+        .await
+        .expect("the continuation turn");
+    assert_eq!(permissions.turn_source(), Some(InputSource::System));
+    inbox.turn_ended();
+
+    notifier.deliver(job_settled("job-1")).await;
+    inbox.claim_next_turn().await.expect("the wake turn");
+    assert_eq!(permissions.turn_source(), Some(InputSource::User));
+    let decision = permissions
+        .before_tool_call(&context(), &fresh_write_call(workspace.path()))
+        .await
+        .unwrap();
+    assert!(matches!(decision, ToolDecision::Allow), "{decision:?}");
+    assert_eq!(approver.calls(), 1, "the starter's approver answered");
+}
+
+/// T-0029: the same rule the other way: a job a turn with no one to ask started does not
+/// gain an approver because a `User` turn ran before it finished.
+#[tokio::test]
+async fn a_job_a_non_human_turn_started_wakes_a_turn_that_still_refuses() {
+    let workspace = common::TempDir::canonical("radian-turn-source-job-system-starter");
+    let (inbox, permissions, approver, commands) =
+        hooks_and_commands(workspace.path(), "job-system-starter");
+    let (notifier, _jobs) = job_notifier(workspace.path(), &inbox, &commands);
+
+    inbox
+        .followup(Message::user("[stop hook] keep going"), InputSource::System)
+        .await
+        .unwrap();
+    inbox
+        .claim_next_turn()
+        .await
+        .expect("the continuation turn");
+    notifier
+        .deliver(job_started("job-1", permissions.turn_source()))
+        .await;
+    inbox.turn_ended();
+
+    inbox
+        .followup(Message::user("owner task"), InputSource::User)
+        .await
+        .unwrap();
+    inbox.claim_next_turn().await.expect("the user's turn");
+    inbox.turn_ended();
+
+    notifier.deliver(job_settled("job-1")).await;
+    inbox.claim_next_turn().await.expect("the wake turn");
+    assert_eq!(permissions.turn_source(), Some(InputSource::System));
     let decision = permissions
         .before_tool_call(&context(), &fresh_write_call(workspace.path()))
         .await

@@ -2407,3 +2407,13 @@ The mutation was applied by hand to `src/hooks/mod.rs`, the `radian` binary rebu
 | T-0027-M2 | the `opencode-go` line is dropped from `PROVIDER_FLAG_HELP` | ✅ failed | `provider::tests::the_provider_flag_help_lists_every_builtin_and_kind` |
 
 2/2 caught.
+
+## T-0029: a job's wake turn asks whoever started the job (ADR 0011 L2)
+
+Mutation made by hand, `cargo nextest run -p radian-host --test turn_source job`, restored afterwards.
+
+| # | Mutation | Result | Caught by |
+|---|---|---|---|
+| T-0029-M4 | the turn-claimed observer ignores a notice's recorded starter (`starter.filter(\|_\| false)`), so the wake turn keeps the previous turn's source | ✅ 2 failed | `a_job_wake_turn_asks_whoever_started_the_job_after_a_non_human_turn`, `a_job_a_non_human_turn_started_wakes_a_turn_that_still_refuses` |
+
+1/1 caught.
