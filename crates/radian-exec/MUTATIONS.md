@@ -954,3 +954,13 @@ Each mutation made by hand, `cargo nextest run -p radian-exec --lib`, restored a
 | T-0026-M2 | the flag's help no longer names `radian acp` | `tests::acps_default_model_call_limit_is_the_documented_one` | ✅ failed |
 
 2/2 caught, none equivalent.
+
+## T-0029: `--max-model-calls` reaches the turn `radian acp` runs
+
+Mutation made by hand, `cargo build -p radian-tui --bin radian` and `cargo nextest run -p radian-exec --test acp the_model_call_limit`, restored afterwards.
+
+| # | Mutation | Test that caught it | Result |
+|---|---|---|---|
+| T-0029-M1 | the ACP open-session path sets the session's `max_model_calls` to `radian_core::DEFAULT_MAX_MODEL_CALLS` after copying the process's arguments | `the_model_call_limit_reaches_the_acp_turn` (`end_turn` after three calls, not `max_turn_requests` after two) | ✅ failed |
+
+1/1 caught.

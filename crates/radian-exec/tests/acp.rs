@@ -654,6 +654,51 @@ async fn the_prompt_answer_waits_for_the_journaled_turn_end() {
     assert_eq!(code, 0, "{stderr}");
 }
 
+/// `radian acp --max-model-calls` reaches the turn a `session/prompt` runs: the server's
+/// open-session path builds the session's arguments, `setup` reads the limit, and the host
+/// hands it to the turn. With a limit of 2 and a model that keeps calling tools, the turn makes
+/// two model calls and answers `max_turn_requests`. The default (1000) is checked by the
+/// crate's `acps_default_model_call_limit_is_the_documented_one`; this test shows the parsed
+/// value is the one the turn obeys. Mutation (T-0029-M1): build the session `Cli` with
+/// `max_model_calls` reset to the core's 32 in `acp/mod.rs` → the turn makes three calls
+/// and ends `end_turn`, and this fails.
+#[tokio::test]
+async fn the_model_call_limit_reaches_the_acp_turn() {
+    let server = MockServer::start(vec![
+        tool_reply("call-1", "read", json!({"path": "hello.txt"})),
+        tool_reply("call-2", "read", json!({"path": "hello.txt"})),
+        text_reply("done"),
+    ])
+    .await;
+    let env = Env::fresh("model-call-limit");
+    std::fs::write(env.workspace.join("hello.txt"), "hello").unwrap();
+    let mut acp = Acp::spawn(
+        &[
+            "--model",
+            "m",
+            "--base-url",
+            &server.base_url,
+            "--workspace",
+            env.workspace.to_str().unwrap(),
+            "--max-model-calls",
+            "2",
+        ],
+        &env,
+    );
+    acp.initialize().await;
+    let new = acp.new_session(&env.workspace).await;
+    let session = new["result"]["sessionId"]
+        .as_str()
+        .expect("a session id")
+        .to_owned();
+    let run = acp.prompt(&session, "read hello", Decision::None).await;
+    let result = run.result();
+    assert_eq!(result["stopReason"], "max_turn_requests", "{result}");
+    assert_eq!(server.requests().len(), 2, "the turn stops at the limit");
+    let (code, stderr) = acp.finish().await;
+    assert_eq!(code, 0, "{stderr}");
+}
+
 #[tokio::test]
 async fn a_prompt_streams_updates_and_answers_with_cost_and_text() {
     let server = MockServer::start(vec![
