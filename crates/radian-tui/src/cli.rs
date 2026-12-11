@@ -1445,6 +1445,39 @@ mod tests {
         assert_eq!(cli.max_model_calls, 5);
     }
 
+    /// The TUI's `--max-model-calls` help states the shared default and the commands it covers,
+    /// the same claims `radian exec`'s and `radian acp`'s help make (checked in radian-exec's
+    /// `acps_default_model_call_limit_is_the_documented_one`). Mutation (T-0029-M2): drop
+    /// `radian acp` from the help → this fails.
+    #[test]
+    fn the_model_call_limit_help_names_the_shared_default_and_its_commands() {
+        use clap::CommandFactory;
+        let default = radian_host::DEFAULT_MAX_MODEL_CALLS;
+        let help = Cli::command().render_long_help().to_string();
+        let flat = help.split_whitespace().collect::<Vec<_>>().join(" ");
+        let at = flat
+            .find("--max-model-calls")
+            .expect("the help names the flag");
+        // The flag's entry runs to the next option's ` --`.
+        let entry = &flat[at..];
+        let entry = &entry[..entry[2..].find(" --").map_or(entry.len(), |end| end + 2)];
+        assert!(entry.contains(&format!("[default: {default}]")), "{entry}");
+        assert!(
+            entry.contains(&format!("The default, {default},")),
+            "{entry}"
+        );
+        assert!(entry.contains("`radian exec`"), "{entry}");
+        assert!(entry.contains("`radian acp`"), "{entry}");
+        assert!(
+            entry.contains(&format!(
+                "library default of {}",
+                radian_core::DEFAULT_MAX_MODEL_CALLS
+            )),
+            "{entry}"
+        );
+        assert!(entry.contains("no radian command uses it"), "{entry}");
+    }
+
     /// User-facing `--help` text never names an ADR: render `radian --help` and every
     /// subcommand's help and assert none contains `ADR`.
     /// Mutation: put `(ADR 0008)` back into one help string → this fails.
