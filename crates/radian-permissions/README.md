@@ -236,6 +236,12 @@ it is **not** concurrency-safe for a shared instance serving several turns: one 
 session. If Core later adds the turn source to `HookContext`, the setter becomes unnecessary.
 Until then, forgetting to set it fails closed (non-human).
 
+The host never reports a **notice** (a radian-written message such as a job completion,
+`radian_runtime::is_notice`) to this layer: a notice is rights-neutral, and a turn a notice
+opens keeps the source the previous turn ended with (ADR 0011 L2). A non-human turn's denial
+starts `approval unavailable:` and ends with `NO_APPROVER_INSTRUCTION`, which tells the model to
+stop and report instead of retrying.
+
 ## Audit
 
 Every decision emits exactly one `PermissionResolved` (ADR 0006 §5.9) through an injected

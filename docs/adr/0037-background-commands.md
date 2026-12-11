@@ -44,7 +44,7 @@ Removed names `job_output`, `job_list`, `job_kill`, `shell_output`, and similar 
 
 ### 5. Completion notices
 
-- On completion the shape is fixed. **Busy takes `inject_pending_wake`** (`next_step`, `pending_wake` mark). Mid-turn absorption means context. Turn-end stranding opens its own next turn (ADR 0011 L5). **Idle takes `followup`** (`next_turn`, wakes one turn). Source is **System**. Shape reads `background job <id> finished [status: …]. Read its output with job.`
+- On completion the shape is fixed. **Busy takes `inject_pending_wake`** (`next_step`, `pending_wake` mark). Mid-turn absorption means context. Turn-end stranding opens its own next turn (ADR 0011 L5). **Idle takes `followup`** (`next_turn`, wakes one turn). Source is **System**, and the message is a notice (`origin = {"kind": "notice", "notice": "job_settled"}`; the orphan report of decision 6 is `"job_orphaned"`): it is rights-neutral (ADR 0011 L2), so a notice absorbed mid-turn leaves the turn's approver in place and a turn it wakes keeps the rights the previous turn ended with. Shape reads `background job <id> finished [status: …]. Read its output with job.`
 - Self-`wait`ed completions, `job kill`ed jobs, and session-exit settles send no notice.
 - Busy-notice wakes count only at turn open. A stranded notice opening the next turn counts **one** wake. Host counts in the inbox pending-wake callback. It never pre-deducts by enqueue count. Absorbed ones never count. A full gate degrades busy notices to `inject_degraded` too (no `pending_wake` mark), same shape as idle-side degrade.
 - Wakes pass one sliding-window rate gate: **max 10 wakes per 10 minutes**, overflow degrades to inject-only. The window passing restores automatically, no user message needed. A woken turn absorbs waiting injections, degrade counts clear with it, user-message arrival clears immediately too. Normal worker chains (minute-level wake gaps) never touch the gate. Self-kicking chains ("a woken turn starts one more background command", second-level wake gaps) top out in seconds. `Stop` hook continuations follow the same rate rule with separate counts (ADR 0045 §3).
@@ -69,7 +69,7 @@ Removed names `job_output`, `job_list`, `job_kill`, `shell_output`, and similar 
 
 ### 8. Sandbox and approval
 
-Jobs start under current-tier sandbox and approval rules (one approval covers the whole command lifetime). Background changes no tier, skips no deny rules, and routes around nothing through "read output later". Approval and sandbox already happened at start. Completion notices add no rights.
+Jobs start under current-tier sandbox and approval rules (one approval covers the whole command lifetime). Background changes no tier, skips no deny rules, and routes around nothing through "read output later". Approval and sandbox already happened at start. Completion notices add no rights and take none away (ADR 0011 L2): the job belongs to the turn that started it, so its notice never changes who can approve the next call.
 
 The `job` tool itself never prompts: it only reads, waits on or stops the session's own jobs, and the command was approved when it started. Its rule is a fixed `allow` in every tier, so a headless session keeps it too. A user's `deny` or `ask` rule for `job` still wins, the host's tool-name gate still runs first, and a tier or a session that does not mount `job` is unaffected.
 

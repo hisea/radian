@@ -48,7 +48,9 @@ pub use audit::{
     Approver as AuditApprover, AuditSink, NoopAudit, PermissionResolved, RecordingAudit,
     ResolvedDecision,
 };
-pub use hooks::{PermissionHooks, ToolGate, policy_change_event, runtime_event};
+pub use hooks::{
+    NO_APPROVER_INSTRUCTION, PermissionHooks, ToolGate, policy_change_event, runtime_event,
+};
 pub use profile::{
     APPROVAL_POLICIES, ApprovalPolicy, Preset, Profile, ProfileError, TIER_ALIASES, TIER_NAMES,
 };

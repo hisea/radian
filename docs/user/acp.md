@@ -197,5 +197,8 @@ and permission rules as the other hosts.
 - One prompt runs at a time per process. Parallel work belongs to another process or to the
   `subagent` tool.
 - Background jobs are not awaited: the prompt response reports the turn, and a later
-  job-completion wake turn streams its updates in the same session.
+  job-completion wake turn streams its updates in the same session. The wake turn is still
+  your work: its approval questions come to you as `session/request_permission` even though no
+  prompt is in flight, and a job notice that joins a running prompt's turn does not stop that
+  turn from asking you (see [`permissions`](permissions.md#who-is-asked)).
 - A method that this version does not implement is a JSON-RPC method-not-found error.

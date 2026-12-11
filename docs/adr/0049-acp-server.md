@@ -160,6 +160,18 @@ the status `pending` and the locations.
 - A `cancelled` outcome answers the pending request with a denial carrying that reason and
   cancels the turn; the tool result and the journal follow the interrupted-turn rule
   (ADR 0003).
+- A turn radian runs on its own because of a notice (ADR 0011 L2) is still the client's work;
+  that includes the built-in intent-stop validator's own continuation (ADR 0045 §3).
+  A notice admitted into a prompt's turn leaves that turn's approvals with the client, and a
+  wake turn a job-completion notice opens after the prompt answered sends its permission
+  questions to the same client as `session/request_permission`, with no prompt in flight. The
+  wake turn runs at once rather than holding the notice for the client's next prompt: the
+  client started the job and is attached to hear the result (the wake turn already streams its
+  `session/update`s to it), a client that never prompts again would otherwise strand the
+  notice and the work it reports, and the rights a notice-opened turn gets are exactly the
+  ones the client's last turn ended with, never more. Only a turn that really has no one to
+  ask — a `Stop` hook's continuation, or a notice that opens a fresh session's first turn — refuses,
+  with the `approval unavailable:` reason of ADR 0011 L2.
 - An `ask_user` request is asked one question at a time. A question's options become the
   permission options, and a selected option becomes the answer. A "Decline" option maps to
   `PromptError::Declined`. `request_permission` carries one selection and no free text, so a
@@ -278,7 +290,10 @@ client can tell whether this radian has it.
 rejection, a cancellation with the interrupted journal prefix, a model error, a prompt whose
 journaled turn end is delayed (the answer must wait for it), a prompt whose own turn follows a
 job-completion wake turn (the wake turn's end must not answer it, and the answer reports that
-turn's own cost and text, not the session's), the one-session refusal, a `session/load` of a
+turn's own cost and text, not the session's), a job notice admitted into a prompt's turn under
+`--approval always` (the next call that needs approval still reaches the client), a wake turn a
+job notice opens after the prompt answered (its permission question reaches the client), the
+one-session refusal, a `session/load` of a
 session created in another workspace (refused by name, then a load of a session in the process
 workspace succeeds, and the same workspace through a symlink is accepted), the shared flag
 set, `session/load` — a session written by one process

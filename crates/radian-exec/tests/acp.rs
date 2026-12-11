@@ -2707,3 +2707,247 @@ fn the_manual_names_the_acp_limits_from_the_code() {
     );
     assert!(text.contains("-32700"), "acp.md names the parse-error code");
 }
+
+/// The `PermissionResolved` record of `call_id` in the journal at `path`.
+fn permission_resolved(path: &Path, call_id: &str) -> Value {
+    let events = journal(path);
+    events
+        .iter()
+        .find(|event| event["event"] == "PermissionResolved" && event["data"]["call_id"] == call_id)
+        .unwrap_or_else(|| panic!("no PermissionResolved for {call_id}: {events:#?}"))["data"]
+        .clone()
+}
+
+/// T-0028: under `--approval always`, a background job settles while the client's turn runs and
+/// its notice is admitted into that turn (ADR 0037 decision 5). The notice is radian's own and
+/// rights-neutral (ADR 0011 L2): the next call that needs approval still reaches the client as
+/// `session/request_permission`, and is not denied as "not from the user".
+#[tokio::test]
+async fn a_job_notice_admitted_mid_turn_leaves_approvals_with_the_client() {
+    let env = Env::fresh("notice-mid-turn");
+    // The foreground call waits until the notice is in the inbox, so the safe point after it
+    // admits the notice into this turn. `finishe[d]` keeps the pattern from matching the
+    // call's own journaled arguments.
+    let waiter = format!(
+        "while ! grep -q 'job-[0-9-]* finishe[d]: ' '{}'/*.jsonl; do sleep 0.05; done",
+        env.sessions.display()
+    );
+    let server = MockServer::start(vec![
+        bg_reply("call-bg", "sleep 0.1; touch job-done"),
+        tool_reply("call-wait", "shell", json!({ "command": waiter })),
+        tool_reply(
+            "call-after",
+            "shell",
+            json!({ "command": "touch after-notice" }),
+        ),
+        text_reply("DONE"),
+    ])
+    .await;
+    let mut acp = Acp::spawn(
+        &[
+            "--model",
+            "m",
+            "--base-url",
+            &server.base_url,
+            "--workspace",
+            env.workspace.to_str().unwrap(),
+            "--approval",
+            "always",
+        ],
+        &env,
+    );
+    acp.initialize().await;
+    let new = acp.new_session(&env.workspace).await;
+    let session = new["result"]["sessionId"]
+        .as_str()
+        .expect("a session id")
+        .to_owned();
+    let path = env.sessions.join(format!("{session}.jsonl"));
+
+    let run = acp
+        .prompt(&session, "build, then edit", Decision::Select("allow_once"))
+        .await;
+    assert_eq!(run.result()["stopReason"], "end_turn", "{}", run.response);
+    assert_eq!(run.result()["_meta"]["radian"]["text"], "DONE");
+
+    // The notice joined the client's turn (the precondition of the defect).
+    let events = journal(&path);
+    let notice = enqueued_id(&events, " finished: ");
+    assert!(
+        events.iter().any(|event| event["event"] == "InputClaimed"
+            && event["data"]["turn_id"] == "t-1"
+            && event["data"]["message_ids"]
+                .as_array()
+                .is_some_and(|ids| ids.iter().any(|id| id == notice.as_str()))),
+        "the notice was admitted into the client's turn: {events:#?}"
+    );
+    // The call after it asked the client, and the client's answer allowed it.
+    assert!(
+        run.permissions
+            .iter()
+            .any(|permission| permission["toolCall"]["toolCallId"] == "call-after"),
+        "the call after the notice reached the client: {:#?}",
+        run.permissions
+    );
+    let resolved = permission_resolved(&path, "call-after");
+    assert_eq!(resolved["decision"], "allow", "{resolved}");
+    assert_eq!(resolved["approver"], "user", "{resolved}");
+    assert!(env.workspace.join("after-notice").exists());
+    let (code, stderr) = acp.finish().await;
+    assert_eq!(code, 0, "{stderr}");
+}
+
+/// T-0028 (ADR 0049 decision 4): a job that the client's prompt started settles after that
+/// turn ended, so its notice opens a wake turn by itself. The wake turn is still the client's
+/// work: a call that needs approval reaches the client as `session/request_permission` while
+/// no prompt is in flight.
+#[tokio::test]
+async fn a_wake_turn_opened_by_a_job_notice_asks_the_client() {
+    let server = MockServer::start(vec![
+        bg_reply("call-bg", "while [ ! -f go ]; do sleep 0.05; done"),
+        text_reply("ONE"),
+        tool_reply(
+            "call-wake",
+            "shell",
+            json!({ "command": "touch after-wake" }),
+        ),
+        text_reply("WAKE"),
+    ])
+    .await;
+    let env = Env::fresh("notice-wake");
+    let mut acp = Acp::spawn(
+        &[
+            "--model",
+            "m",
+            "--base-url",
+            &server.base_url,
+            "--workspace",
+            env.workspace.to_str().unwrap(),
+            "--approval",
+            "always",
+        ],
+        &env,
+    );
+    acp.initialize().await;
+    let new = acp.new_session(&env.workspace).await;
+    let session = new["result"]["sessionId"]
+        .as_str()
+        .expect("a session id")
+        .to_owned();
+    let path = env.sessions.join(format!("{session}.jsonl"));
+
+    let first = acp
+        .prompt(&session, "start the job", Decision::Select("allow_once"))
+        .await;
+    assert_eq!(first.result()["_meta"]["radian"]["text"], "ONE");
+    std::fs::write(env.workspace.join("go"), "").unwrap();
+
+    // No prompt is in flight: the wake turn's question still comes to this client.
+    let permission = loop {
+        let message = acp.read().await;
+        if message["method"] == "session/request_permission" {
+            break message;
+        }
+    };
+    assert_eq!(
+        permission["params"]["toolCall"]["toolCallId"], "call-wake",
+        "{permission}"
+    );
+    acp.write(json!({
+        "jsonrpc": "2.0",
+        "id": permission["id"].clone(),
+        "result": {"outcome": {"outcome": "selected", "optionId": "allow_once"}},
+    }))
+    .await;
+    wait_for_event(&path, "the wake turn's end", "TurnFinished", |event| {
+        event["data"]["turn_id"] == "t-2"
+    })
+    .await;
+    let resolved = permission_resolved(&path, "call-wake");
+    assert_eq!(resolved["decision"], "allow", "{resolved}");
+    assert_eq!(resolved["approver"], "user", "{resolved}");
+    assert!(env.workspace.join("after-wake").exists());
+    let (code, stderr) = acp.finish().await;
+    assert_eq!(code, 0, "{stderr}");
+}
+
+/// T-0028 (review): the built-in intent-stop validator's continuation is radian's own fixed
+/// text, so it is a notice (ADR 0011 L2). A client turn that ends announcing a next step with
+/// no tool call opens a continuation turn, and that turn's call that needs approval reaches
+/// the client as `session/request_permission` instead of being refused.
+#[tokio::test]
+async fn an_intent_stop_continuation_turn_asks_the_client() {
+    let server = MockServer::start(vec![
+        tool_reply("call-first", "shell", json!({ "command": "touch first" })),
+        text_reply("Now the docs-only ADR updates."),
+        tool_reply(
+            "call-cont",
+            "shell",
+            json!({ "command": "touch after-continue" }),
+        ),
+        text_reply("Done."),
+    ])
+    .await;
+    let env = Env::fresh("intent-stop");
+    let mut acp = Acp::spawn(
+        &[
+            "--model",
+            "m",
+            "--base-url",
+            &server.base_url,
+            "--workspace",
+            env.workspace.to_str().unwrap(),
+            "--approval",
+            "always",
+        ],
+        &env,
+    );
+    acp.initialize().await;
+    let new = acp.new_session(&env.workspace).await;
+    let session = new["result"]["sessionId"]
+        .as_str()
+        .expect("a session id")
+        .to_owned();
+    let path = env.sessions.join(format!("{session}.jsonl"));
+
+    let first = acp
+        .prompt(&session, "do the work", Decision::Select("allow_once"))
+        .await;
+    assert_eq!(
+        first.result()["stopReason"],
+        "end_turn",
+        "{}",
+        first.response
+    );
+
+    // The validator's continuation opens t-2 on its own; its question still comes here.
+    let permission = loop {
+        let message = acp.read().await;
+        if message["method"] == "session/request_permission" {
+            break message;
+        }
+    };
+    assert_eq!(
+        permission["params"]["toolCall"]["toolCallId"], "call-cont",
+        "{permission}"
+    );
+    acp.write(json!({
+        "jsonrpc": "2.0",
+        "id": permission["id"].clone(),
+        "result": {"outcome": {"outcome": "selected", "optionId": "allow_once"}},
+    }))
+    .await;
+    wait_for_event(
+        &path,
+        "the continuation turn's end",
+        "TurnFinished",
+        |event| event["data"]["turn_id"] == "t-2",
+    )
+    .await;
+    let resolved = permission_resolved(&path, "call-cont");
+    assert_eq!(resolved["decision"], "allow", "{resolved}");
+    assert_eq!(resolved["approver"], "user", "{resolved}");
+    assert!(env.workspace.join("after-continue").exists());
+    let (code, stderr) = acp.finish().await;
+    assert_eq!(code, 0, "{stderr}");
+}

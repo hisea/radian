@@ -575,11 +575,7 @@ impl PermissionHooks {
             }
         }
         if !human && !self.task_approver.load(Ordering::SeqCst) {
-            let reason = if self.turn_source().is_none() {
-                "no turn source is set, so this is treated as a non-human turn; deny".to_string()
-            } else {
-                "this turn is not from the user, so no approval can be obtained".to_string()
-            };
+            let reason = no_approver_reason(self.turn_source());
             self.record(
                 &request_id,
                 &call_id,
@@ -915,6 +911,39 @@ impl Hooks for PermissionHooks {
     ) -> impl Future<Output = Result<ToolDecision, HookError>> + Send {
         self.decide(cx, call)
     }
+}
+
+/// What the model is told when a call needs approval and the turn has no one to ask (a
+/// non-human turn, ADR 0011 L2). It must not read as "tools are broken": it names the cause,
+/// says the refusal holds for the whole turn, and says what to do instead, so the model stops
+/// cleanly and reports rather than retrying or giving up silently.
+pub const NO_APPROVER_INSTRUCTION: &str = "Approval is unavailable for the rest of this turn, \
+     so do not retry this call or try another way to get the same effect. Calls that need no \
+     approval still work. Make no further changes that need approval and commit nothing new; \
+     end the turn by reporting what is done and what still needs approval, so the user can \
+     continue it in their next message.";
+
+/// The denial reason for an `ask` on a turn with no one to ask.
+fn no_approver_reason(source: Option<InputSource>) -> String {
+    let cause = match source {
+        None => "the host set no source for this turn, so it counts as not started by the user \
+                 and no one can be asked to approve this call"
+            .to_string(),
+        Some(source) => format!(
+            "this turn was not started by the user (its input came from `{}`), so no one can \
+             be asked to approve this call",
+            source_label(source)
+        ),
+    };
+    format!("approval unavailable: {cause}. {NO_APPROVER_INSTRUCTION}")
+}
+
+/// The wire name of a turn source (`system`, `scheduler`, ...), for the denial text.
+fn source_label(source: InputSource) -> String {
+    serde_json::to_value(source)
+        .ok()
+        .and_then(|value| value.as_str().map(str::to_owned))
+        .unwrap_or_else(|| "unknown".to_owned())
 }
 
 /// Permission rank of a turn source: `User` is the highest, unset is the lowest. Every

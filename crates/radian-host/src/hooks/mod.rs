@@ -567,7 +567,15 @@ fn install_turn_claimed_callback(
                 .as_ref()
                 .and_then(Weak::upgrade);
             if let Some(hooks) = hooks {
-                hooks.set_turn_source(Some(entry.source));
+                // A notice (a job completion, a time mark: radian's own input) is
+                // rights-neutral: a turn it opens keeps the effective source the previous
+                // turn ended with, because the work it reports belongs to whoever started
+                // it — an ACP client's or a TUI user's turn keeps its approver (ADR 0011
+                // L2). A fresh session has no source yet, so a notice that opens its first
+                // turn stays non-human (fail closed).
+                if !entry.is_notice() {
+                    hooks.set_turn_source(Some(entry.source));
+                }
                 for source in queued {
                     hooks.observe_input_source(*source);
                 }

@@ -614,7 +614,10 @@ impl<M: Model, P: ToolProvider, H: Hooks> Driver<M, P, H> {
                     // that the inbox refuses (it is full) is tried again at the next step.
                     if let Some((passed, text)) = time_notices.due(turn_began.elapsed())
                         && inbox
-                            .inject(text, radian_core::InputSource::System)
+                            .inject(
+                                crate::notice::notice_message(crate::Notice::TimeLimit, text),
+                                radian_core::InputSource::System,
+                            )
                             .await
                             .is_ok()
                     {
@@ -891,7 +894,7 @@ async fn drain_steering(
             Ok(()) => {
                 // The input is admitted: the host lowers the running turn's effective
                 // source before the next step can read it (ADR 0011 L2).
-                inbox.input_drained(source);
+                inbox.input_drained(source, &message);
                 claimed.push(id.clone());
                 // Core accepted the steer, but it is only applied at the next safe point. If
                 // the turn ends first, the entry goes back to the inbox (see

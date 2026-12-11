@@ -205,3 +205,138 @@ async fn an_owner_turn_with_two_owner_inputs_stays_user() {
     );
     assert_eq!(approver.calls(), 1);
 }
+
+/// A call on a turn that has no one to ask: a fresh `write` call (no grant covers it), so the
+/// answer is the permission layer's own.
+fn fresh_write_call(workspace: &Path) -> ToolCall {
+    ToolCall {
+        id: "call-fresh".into(),
+        name: "write".into(),
+        arguments: json!({
+            "path": workspace.join("other.txt").to_string_lossy(),
+            "content": "y",
+        }),
+    }
+}
+
+/// T-0028: a job notice (radian's own input) queued while a `User` turn runs is admitted by
+/// that turn and changes nothing: the next ask still reaches the approver.
+#[tokio::test]
+async fn a_notice_steered_into_a_user_turn_keeps_the_approver() {
+    let workspace = common::TempDir::canonical("radian-turn-source-notice-steer");
+    let (inbox, permissions, approver) = hooks(workspace.path(), "notice-steer");
+    inbox
+        .followup(Message::user("owner task"), InputSource::User)
+        .await
+        .unwrap();
+    // A notice queued before the claim, on the waking lane: the claim sees it in `queued`.
+    inbox
+        .steer(
+            radian_runtime::notice_message(radian_runtime::Notice::JobSettled, "[job finished]"),
+            InputSource::System,
+        )
+        .await
+        .unwrap();
+    inbox.claim_next_turn().await.expect("a turn opens");
+    assert_eq!(permissions.turn_source(), Some(InputSource::User));
+    let decision = permissions
+        .before_tool_call(&context(), &fresh_write_call(workspace.path()))
+        .await
+        .unwrap();
+    assert!(matches!(decision, ToolDecision::Allow), "{decision:?}");
+    assert_eq!(approver.calls(), 1, "the approver answered the ask");
+}
+
+/// T-0028: a notice that opens a turn by itself keeps the source the previous turn ended
+/// with, so a wake turn after a `User` turn still asks the approver.
+#[tokio::test]
+async fn a_notice_opened_turn_after_a_user_turn_keeps_the_approver() {
+    let workspace = common::TempDir::canonical("radian-turn-source-notice-wake");
+    let (inbox, permissions, approver) = hooks(workspace.path(), "notice-wake");
+    inbox
+        .followup(Message::user("owner task"), InputSource::User)
+        .await
+        .unwrap();
+    inbox.claim_next_turn().await.expect("the user's turn");
+    inbox.turn_ended();
+    inbox
+        .followup(
+            radian_runtime::notice_message(radian_runtime::Notice::JobSettled, "[job finished]"),
+            InputSource::System,
+        )
+        .await
+        .unwrap();
+    inbox.claim_next_turn().await.expect("the wake turn");
+    assert_eq!(permissions.turn_source(), Some(InputSource::User));
+    let decision = permissions
+        .before_tool_call(&context(), &fresh_write_call(workspace.path()))
+        .await
+        .unwrap();
+    assert!(matches!(decision, ToolDecision::Allow), "{decision:?}");
+    assert_eq!(approver.calls(), 1);
+}
+
+/// Asserts the denial a turn with no one to ask gets: it says approval is unavailable for the
+/// turn and tells the model what to do instead, so it is not read as broken tools.
+fn assert_no_approver_denial(decision: &ToolDecision) {
+    let ToolDecision::Deny { reason } = decision else {
+        panic!("a turn with no one to ask must refuse: {decision:?}");
+    };
+    assert!(reason.starts_with("approval unavailable: "), "{reason}");
+    assert!(
+        reason.contains(radian_permissions::NO_APPROVER_INSTRUCTION),
+        "{reason}"
+    );
+}
+
+/// T-0028: a turn opened by a `System` input that is not a notice (a `Stop` hook's
+/// continuation) really has no one to ask: it still refuses without asking, and the refusal
+/// says approval is unavailable for this turn and what to do.
+#[tokio::test]
+async fn a_turn_with_no_one_to_ask_still_refuses_and_says_what_to_do() {
+    let workspace = common::TempDir::canonical("radian-turn-source-no-approver");
+    let (inbox, permissions, approver) = hooks(workspace.path(), "no-approver");
+    permissions.set_turn_source(Some(InputSource::User));
+    inbox
+        .followup(Message::user("[stop hook] keep going"), InputSource::System)
+        .await
+        .unwrap();
+    inbox
+        .claim_next_turn()
+        .await
+        .expect("the continuation turn");
+    assert_eq!(permissions.turn_source(), Some(InputSource::System));
+    let decision = permissions
+        .before_tool_call(&context(), &fresh_write_call(workspace.path()))
+        .await
+        .unwrap();
+    assert_no_approver_denial(&decision);
+    let ToolDecision::Deny { reason } = &decision else {
+        unreachable!()
+    };
+    assert!(reason.contains("`system`"), "it names the source: {reason}");
+    assert_eq!(approver.calls(), 0, "no one was asked");
+}
+
+/// T-0028: a notice opening the first turn of a fresh session has no earlier turn to inherit
+/// from, so it stays non-human (fail closed) and refuses with the same message.
+#[tokio::test]
+async fn a_notice_opening_a_fresh_sessions_first_turn_still_refuses() {
+    let workspace = common::TempDir::canonical("radian-turn-source-notice-fresh");
+    let (inbox, permissions, approver) = hooks(workspace.path(), "notice-fresh");
+    inbox
+        .followup(
+            radian_runtime::notice_message(radian_runtime::Notice::JobSettled, "[job finished]"),
+            InputSource::System,
+        )
+        .await
+        .unwrap();
+    inbox.claim_next_turn().await.expect("the wake turn");
+    assert_eq!(permissions.turn_source(), None);
+    let decision = permissions
+        .before_tool_call(&context(), &fresh_write_call(workspace.path()))
+        .await
+        .unwrap();
+    assert_no_approver_denial(&decision);
+    assert_eq!(approver.calls(), 0);
+}

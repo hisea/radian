@@ -146,6 +146,14 @@ pub struct InboxEntry {
     pub seq: u64,
 }
 
+impl InboxEntry {
+    /// Whether this entry is one of radian's own notices, which never changes the turn's
+    /// effective source (ADR 0011 L2, [`crate::is_notice`]).
+    pub fn is_notice(&self) -> bool {
+        crate::notice::is_notice(&self.message)
+    }
+}
+
 #[derive(Default)]
 struct State {
     next_turn: VecDeque<InboxEntry>,
@@ -171,7 +179,9 @@ pub type PendingWakeCallback = Arc<dyn Fn(MessageId) + Send + Sync>;
 
 /// Fired with every entry [`Inbox::claim_next_turn`] takes to open a turn, together with
 /// the sources of the waking `next_step` entries still queued at that claim (the `steer`s
-/// the turn will absorb at its next safe point, in queue order). The host attributes the
+/// the turn will absorb at its next safe point, in queue order). A notice
+/// ([`crate::is_notice`]) is rights-neutral, so its source is never in that list; the
+/// callback checks the opening entry itself with [`InboxEntry::is_notice`]. The host attributes the
 /// turn to the input that opened it here (a `Stop` continuation's `stop_hook_active`,
 /// ADR 0045 §2) and applies the least-privileged source of the opener and those waking
 /// entries (ADR 0011 L2): the provenance and the source travel with the queued messages,
@@ -181,7 +191,8 @@ pub type TurnClaimedCallback = Arc<dyn Fn(&InboxEntry, &[InputSource]) + Send + 
 /// Fired with the source of every `next_step` entry the driver hands to Core at a safe
 /// point (ADR 0011 L2): the input is admitted into the running turn, so its source lowers
 /// the turn's effective source. A declined steer (the turn already wound down) does not
-/// fire it; the entry goes back to the inbox. Runs without the queue lock held.
+/// fire it; the entry goes back to the inbox. A notice ([`crate::is_notice`]) is
+/// rights-neutral and never fires it either. Runs without the queue lock held.
 pub type InputDrainedCallback = Arc<dyn Fn(InputSource) + Send + Sync>;
 
 /// The bounded, two-lane input queue. Share it with `Arc`: the host enqueues, the driver
@@ -665,7 +676,7 @@ impl Inbox {
             let queued = state
                 .next_step
                 .iter()
-                .filter(|entry| entry.wake)
+                .filter(|entry| entry.wake && !entry.is_notice())
                 .map(|entry| entry.source)
                 .collect::<Vec<_>>();
             (entry, queued)
@@ -707,7 +718,11 @@ impl Inbox {
     /// Reports that a safe point admitted one `next_step` entry. Used by the driver right
     /// after Core accepts the steer; the host lowers the running turn's effective source
     /// here (ADR 0011 L2).
-    pub(crate) fn input_drained(&self, source: InputSource) {
+    pub(crate) fn input_drained(&self, source: InputSource, message: &Message) {
+        // A notice is rights-neutral (ADR 0011 L2): admitting it changes no source.
+        if crate::notice::is_notice(message) {
+            return;
+        }
         if let Some(callback) = self
             .input_drained_callback
             .lock()

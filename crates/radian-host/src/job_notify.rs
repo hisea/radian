@@ -254,7 +254,7 @@ impl JobNotifier {
     /// and visible to the driver; `Err` is the last attempt's error text.
     async fn enqueue_notice(
         &self,
-        text: String,
+        text: Message,
         source: InputSource,
         lane: NoticeLane,
     ) -> Result<(), String> {
@@ -344,7 +344,10 @@ impl JobNotifier {
                     self.note_handled();
                     return;
                 }
-                let text = self.completion_message(&id, &state, duration_ms);
+                let text = radian_runtime::notice_message(
+                    radian_runtime::Notice::JobSettled,
+                    self.completion_message(&id, &state, duration_ms),
+                );
                 let source = InputSource::System;
                 if self.turn_running.load(Ordering::SeqCst) {
                     // Busy: a pending-wake notice (ADR 0011). Absorbed by the
@@ -492,10 +495,13 @@ pub fn orphan_jobs(session: &Session) -> Vec<(String, String)> {
 /// The System message that reports one orphan: it is not re-run, and the model must start it
 /// again if it still needs it.
 pub fn orphan_message(job_id: &str, command: &str) -> Message {
-    Message::user(format!(
-        "[background job {job_id} ({command}) was running when the session stopped; its state \
-         is unknown and it was not restarted. Start it again if you still need it.]"
-    ))
+    radian_runtime::notice_message(
+        radian_runtime::Notice::JobOrphaned,
+        format!(
+            "[background job {job_id} ({command}) was running when the session stopped; its \
+             state is unknown and it was not restarted. Start it again if you still need it.]"
+        ),
+    )
 }
 
 fn human_duration(ms: u64) -> String {
