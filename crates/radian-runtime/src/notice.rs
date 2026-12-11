@@ -28,15 +28,20 @@ pub enum Notice {
     TimeLimit,
     /// A context file the session found after it started (ADR 0036).
     ContextFile,
+    /// The built-in intent-stop validator's own continuation (ADR 0045 §3): fixed text
+    /// radian writes when a turn announced a next step but made no tool call. A
+    /// continuation that also carries a `Stop` hook's reasons is not a notice.
+    IntentStop,
 }
 
 impl Notice {
     /// Every notice, in declaration order.
-    pub const ALL: [Notice; 4] = [
+    pub const ALL: [Notice; 5] = [
         Notice::JobSettled,
         Notice::JobOrphaned,
         Notice::TimeLimit,
         Notice::ContextFile,
+        Notice::IntentStop,
     ];
 
     /// The `origin.notice` value.
@@ -46,16 +51,26 @@ impl Notice {
             Notice::JobOrphaned => "job_orphaned",
             Notice::TimeLimit => "time_limit",
             Notice::ContextFile => "context_file",
+            Notice::IntentStop => "intent_stop",
         }
     }
 }
 
+/// The `origin` that marks a notice of `notice`'s kind, with `extra` fields (an object, or
+/// `null` for none) merged in after the two marker fields.
+pub fn notice_origin(notice: Notice, extra: serde_json::Value) -> OpaqueJson {
+    let mut origin = serde_json::json!({ "kind": NOTICE_KIND, "notice": notice.wire() });
+    if let (Some(origin), serde_json::Value::Object(extra)) = (origin.as_object_mut(), extra) {
+        for (key, value) in extra {
+            origin.entry(key).or_insert(value);
+        }
+    }
+    OpaqueJson::parse(origin.to_string()).expect("the notice origin we build is valid JSON")
+}
+
 /// Marks `message` as a notice of `notice`'s kind, keeping its content and other meta.
 pub fn mark_notice(mut message: Message, notice: Notice) -> Message {
-    let origin = OpaqueJson::parse(
-        serde_json::json!({ "kind": NOTICE_KIND, "notice": notice.wire() }).to_string(),
-    )
-    .expect("the notice origin we build is valid JSON");
+    let origin = notice_origin(notice, serde_json::Value::Null);
     match &mut message {
         Message::User { meta, .. }
         | Message::Assistant { meta, .. }

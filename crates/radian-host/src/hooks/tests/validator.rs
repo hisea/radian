@@ -22,6 +22,12 @@ async fn intent_stop_fires_with_no_hook_configured() {
         intent_stop::is_intent_stop_continuation(&entry.message),
         "validator-driven followups carry the origin"
     );
+    // T-0028: the validator's own text is radian's notice, so the turn it opens keeps
+    // the previous turn's approver (ADR 0011 L2).
+    assert!(
+        entry.is_notice(),
+        "a validator-only continuation is a notice"
+    );
     assert_eq!(fixture.hooks.stop_wakes(), 1, "one wake");
     assert_eq!(fixture.hooks.consecutive_hits(), 1);
 }
@@ -128,6 +134,12 @@ async fn hook_and_validator_verdicts_join_one_continuation() {
     assert!(
         intent_stop::is_intent_stop_continuation(&entry.message),
         "the joint message carries the origin"
+    );
+    // T-0028: a hook's reasons ride in it, so it is not radian's own notice and the
+    // turn it opens stays non-human.
+    assert!(
+        !entry.is_notice(),
+        "a continuation that carries a hook's reasons is not a notice"
     );
     assert_eq!(fixture.hooks.stop_wakes(), 1, "one wake, not two");
     assert!(

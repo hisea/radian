@@ -2398,5 +2398,6 @@ The mutation was applied by hand to `src/hooks/mod.rs`, the `radian` binary rebu
 | # | Mutation | Result | Test that caught it |
 |---|---|---|---|
 | T-0028-M3 | the turn-claimed callback resets the source for a notice opener too (`if true` for `if !entry.is_notice()`) | ✅ 1 failed | `radian-exec::acp::a_wake_turn_opened_by_a_job_notice_asks_the_client` (no `session/request_permission` reached the client) |
+| T-0028-M5 | `src/hooks/stop.rs` marks a validator-only continuation with the plain `intent-stop` origin (`intent_stop_origin(false)`), not a notice | ✅ 2 failed | `radian-exec::acp::an_intent_stop_continuation_turn_asks_the_client` (no `session/request_permission` reached the client), `hooks::tests::validator::intent_stop_fires_with_no_hook_configured` |
 
-1/1 caught.
+2/2 caught.

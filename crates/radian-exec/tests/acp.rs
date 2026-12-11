@@ -2870,3 +2870,84 @@ async fn a_wake_turn_opened_by_a_job_notice_asks_the_client() {
     let (code, stderr) = acp.finish().await;
     assert_eq!(code, 0, "{stderr}");
 }
+
+/// T-0028 (review): the built-in intent-stop validator's continuation is radian's own fixed
+/// text, so it is a notice (ADR 0011 L2). A client turn that ends announcing a next step with
+/// no tool call opens a continuation turn, and that turn's call that needs approval reaches
+/// the client as `session/request_permission` instead of being refused.
+#[tokio::test]
+async fn an_intent_stop_continuation_turn_asks_the_client() {
+    let server = MockServer::start(vec![
+        tool_reply("call-first", "shell", json!({ "command": "touch first" })),
+        text_reply("Now the docs-only ADR updates."),
+        tool_reply(
+            "call-cont",
+            "shell",
+            json!({ "command": "touch after-continue" }),
+        ),
+        text_reply("Done."),
+    ])
+    .await;
+    let env = Env::fresh("intent-stop");
+    let mut acp = Acp::spawn(
+        &[
+            "--model",
+            "m",
+            "--base-url",
+            &server.base_url,
+            "--workspace",
+            env.workspace.to_str().unwrap(),
+            "--approval",
+            "always",
+        ],
+        &env,
+    );
+    acp.initialize().await;
+    let new = acp.new_session(&env.workspace).await;
+    let session = new["result"]["sessionId"]
+        .as_str()
+        .expect("a session id")
+        .to_owned();
+    let path = env.sessions.join(format!("{session}.jsonl"));
+
+    let first = acp
+        .prompt(&session, "do the work", Decision::Select("allow_once"))
+        .await;
+    assert_eq!(
+        first.result()["stopReason"],
+        "end_turn",
+        "{}",
+        first.response
+    );
+
+    // The validator's continuation opens t-2 on its own; its question still comes here.
+    let permission = loop {
+        let message = acp.read().await;
+        if message["method"] == "session/request_permission" {
+            break message;
+        }
+    };
+    assert_eq!(
+        permission["params"]["toolCall"]["toolCallId"], "call-cont",
+        "{permission}"
+    );
+    acp.write(json!({
+        "jsonrpc": "2.0",
+        "id": permission["id"].clone(),
+        "result": {"outcome": {"outcome": "selected", "optionId": "allow_once"}},
+    }))
+    .await;
+    wait_for_event(
+        &path,
+        "the continuation turn's end",
+        "TurnFinished",
+        |event| event["data"]["turn_id"] == "t-2",
+    )
+    .await;
+    let resolved = permission_resolved(&path, "call-cont");
+    assert_eq!(resolved["decision"], "allow", "{resolved}");
+    assert_eq!(resolved["approver"], "user", "{resolved}");
+    assert!(env.workspace.join("after-continue").exists());
+    let (code, stderr) = acp.finish().await;
+    assert_eq!(code, 0, "{stderr}");
+}

@@ -37,18 +37,32 @@ pub fn intent_stop_cap_line() -> String {
 /// The `origin` auditing a validator-driven continuation (ADR 0005): validator-driven
 /// followups carry `{"continuation":"intent-stop"}`, the loop's shape; hook-driven
 /// ones keep their existing unmarked shape.
-pub fn intent_stop_origin() -> OpaqueJson {
-    OpaqueJson::parse(r#"{"continuation":"intent-stop"}"#).expect("the literal is valid JSON")
+///
+/// `notice` is `true` when the validator alone drove the continuation: the message is
+/// then radian's own fixed text, so it is also marked a notice (`"kind": "notice"`,
+/// `"notice": "intent_stop"`) and is rights-neutral (ADR 0011 L2) — the turn it opens
+/// keeps the previous turn's approver. A continuation that also carries a `Stop` hook's
+/// reasons passes `false`: a script wrote part of it, so it stays non-human.
+pub fn intent_stop_origin(notice: bool) -> OpaqueJson {
+    if notice {
+        radian_runtime::notice_origin(
+            radian_runtime::Notice::IntentStop,
+            serde_json::json!({ "continuation": "intent-stop" }),
+        )
+    } else {
+        OpaqueJson::parse(r#"{"continuation":"intent-stop"}"#).expect("the literal is valid JSON")
+    }
 }
 
-/// The validator's continuation message: user role (the loop's shape) with the
-/// validator origin; the `System` source is attached at the inbox boundary.
+/// The validator's own continuation message: user role (the loop's shape) with the
+/// validator origin, marked a notice; the `System` source is attached at the inbox
+/// boundary.
 pub fn intent_stop_message() -> Message {
     let mut message = Message::user(INTENT_STOP_TEXT);
     match &mut message {
         Message::User { meta, .. }
         | Message::Assistant { meta, .. }
-        | Message::Tool { meta, .. } => meta.origin = Some(intent_stop_origin()),
+        | Message::Tool { meta, .. } => meta.origin = Some(intent_stop_origin(true)),
     }
     message
 }

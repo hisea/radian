@@ -148,7 +148,9 @@ impl CommandHooks {
                 Message::User { meta, .. }
                 | Message::Assistant { meta, .. }
                 | Message::Tool { meta, .. } => {
-                    meta.origin = Some(intent_stop::intent_stop_origin());
+                    // The validator's text alone is radian's own notice (ADR 0011 L2);
+                    // merged with a hook's reasons it is not.
+                    meta.origin = Some(intent_stop::intent_stop_origin(!hook_drove));
                 }
             }
         }

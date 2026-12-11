@@ -22,4 +22,4 @@ pub use inbox::{
     CancelCause, Inbox, InboxEntry, InboxError, InputDrainedCallback, Lane, PendingWakeCallback,
     TurnClaimedCallback,
 };
-pub use notice::{NOTICE_KIND, Notice, is_notice, mark_notice, notice_message};
+pub use notice::{NOTICE_KIND, Notice, is_notice, mark_notice, notice_message, notice_origin};
