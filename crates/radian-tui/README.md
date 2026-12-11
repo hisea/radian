@@ -121,13 +121,19 @@ opens **unfocused**, so the composer keeps the keys until the user navigates int
 
 ## Providers
 
-`--provider` picks the wire protocol; the default is unchanged.
+`--provider` (and config `model.provider`) names a **provider**, never a wire protocol (ADR
+0026 D0/D10): a built-in id (`opencode-go`, `chatgpt`, `anthropic`, `openai`,
+`openai-compatible`, the default) or a `[providers.<name>]` name. The name decides the wire
+protocol, per model; the table of each name's protocol is in
+[`docs/user/providers.md`](../../docs/user/providers.md), and `radian --help` prints the same
+list (`radian_host::PROVIDER_FLAG_HELP`). A protocol name that is not a provider
+(`openai-responses`) is refused with the way to use it.
 
-- `openai-compatible` (default): `/chat/completions`; `--base-url` defaults to
-  `https://api.openai.com/v1`.
-- `anthropic`: the Messages API (`/v1/messages`); `--base-url` defaults to
-  `https://api.anthropic.com`. `--max-tokens` (default 16384) is required by the Messages API, and
-  `--thinking off|adaptive|enabled:<budget>` enables extended thinking (default `off`).
+- `--base-url` applies only to `openai-compatible` (default `https://api.openai.com/v1`).
+- `--max-tokens` (default 16384) is sent on a Messages API route, which requires the field.
+- `--thinking` takes a level (`off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`; default
+  `medium`), clamped to what the route supports; see
+  [`docs/user/cli.md`](../../docs/user/cli.md).
 
 The key comes only from the credential store (`~/.radian/credentials/auth.json`, written by
 `radian login`); see `radian docs providers`. It is redacted from the panic log along

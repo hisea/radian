@@ -235,6 +235,114 @@ async fn opencode_go_sends_the_session_header_byte_for_byte() {
     assert_eq!(requests[0].header("x-opencode-client"), Some("radian"));
 }
 
+/// `--provider` names a provider (ADR 0026 D0/D10). An existing config that names it under
+/// `model.provider = "opencode-go"` (no flag) routes exactly like `--provider opencode-go`: the
+/// `opencode-go` descriptor's headers go out, and its key is the one read.
+#[tokio::test]
+async fn an_existing_config_naming_a_provider_routes_to_that_provider() {
+    let dir = scratch("provider-name-config");
+    let config = write_file(
+        &dir,
+        "config.toml",
+        "schema_version = 1\n[model]\nprovider = \"opencode-go\"\nmodel = \"deepseek-v4.1-flash\"\n",
+    );
+    let server = MockServer::start(vec![text_reply("CFG-GO-OK")]).await;
+    let (code, stdout, stderr) = feed_and_wait(
+        spawn_radian(
+            &[
+                "--config",
+                config.to_str().unwrap(),
+                "--session-id",
+                "cfg-go",
+                "-p",
+                "hi",
+            ],
+            &[
+                ("OPENCODE_GO_API_KEY", "sk-go-test"),
+                ("RADIAN_BASE_URL", &server.base_url),
+            ],
+        ),
+        "",
+    )
+    .await;
+    assert_eq!(code, 0, "{stderr}");
+    assert!(stdout.contains("CFG-GO-OK"), "{stdout}");
+    assert!(!stderr.contains("wire protocol"), "no refusal: {stderr}");
+    let requests = server.requests();
+    assert_eq!(requests.len(), 1, "one request expected");
+    assert_eq!(requests[0].header("x-opencode-session"), Some("cfg-go"));
+    assert_eq!(requests[0].header("x-opencode-client"), Some("radian"));
+    assert_eq!(
+        requests[0].header("authorization"),
+        Some("Bearer sk-go-test"),
+        "the key is looked up under the provider name"
+    );
+}
+
+/// The documented form: `--provider` takes a provider name, and a wire protocol that is not a
+/// provider (`openai-responses`, the pi aliases) is refused before any request with a line
+/// saying so and how to use that protocol, from the flag and from `model.provider` alike.
+#[tokio::test]
+async fn a_protocol_name_as_the_provider_is_refused_with_the_documented_form() {
+    let server = MockServer::start(vec![text_reply("never")]).await;
+    let (code, _, stderr) = feed_and_wait(
+        spawn_radian(
+            &["--provider", "openai-responses", "--model", "m", "-p", "hi"],
+            &[("OPENAI_API_KEY", KEY)],
+        ),
+        "",
+    )
+    .await;
+    assert_eq!(code, 2, "{stderr}");
+    assert!(
+        stderr.contains("\"openai-responses\" is a wire protocol, not a provider"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("kind = \"openai-responses\" and base_url"),
+        "{stderr}"
+    );
+
+    let dir = scratch("provider-protocol-config");
+    let config = write_file(
+        &dir,
+        "config.toml",
+        "schema_version = 1\n[model]\nprovider = \"anthropic-messages\"\nmodel = \"m\"\n",
+    );
+    let (code, _, stderr) = feed_and_wait(
+        spawn_radian(
+            &["--config", config.to_str().unwrap(), "-p", "hi"],
+            &[("OPENAI_API_KEY", KEY)],
+        ),
+        "",
+    )
+    .await;
+    assert_eq!(code, 2, "{stderr}");
+    assert!(
+        stderr.contains("\"anthropic-messages\" is a wire protocol, not a provider"),
+        "{stderr}"
+    );
+    assert!(server.requests().is_empty(), "nothing is sent");
+}
+
+/// `radian exec --help` (and so `radian acp`, which flattens the same flags) says what
+/// `--provider` means and lists how each name maps to a protocol.
+#[tokio::test]
+async fn the_provider_help_names_a_provider_and_lists_each_protocol() {
+    let (code, stdout, stderr) = feed_and_wait(spawn_radian(&["--help"], &[]), "").await;
+    assert_eq!(code, 0, "{stderr}");
+    assert!(!stdout.contains("Provider wire protocol"), "{stdout}");
+    assert!(stdout.contains("The provider name"), "{stdout}");
+    for line in [
+        "openai-compatible  OpenAI chat completions",
+        "anthropic          the Anthropic Messages API",
+        "chatgpt            the Responses API",
+        "opencode-go        per model",
+    ] {
+        assert!(stdout.contains(line), "missing {line:?}:\n{stdout}");
+    }
+}
+
 /// ADR 0026 D2 acceptance: a config that still has `model.api_key` is refused, never silently
 /// ignored, and the message points at `auth.json`.
 #[tokio::test]

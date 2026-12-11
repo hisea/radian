@@ -42,7 +42,21 @@ Every key is redacted from the journal, the export and the panic log.
 The usage row's title names the key in use (`Usage · team`) when the entry has several keys.
 
 Choose the provider with `--provider`: a built-in id (`opencode-go`, `chatgpt`, `anthropic`, `openai`, `openai-compatible`) or a `[providers.<name>]` name.
-An unknown provider is refused.
+`--provider` and `model.provider` take a provider **name**, never a wire protocol.
+The name decides the wire protocol:
+
+| Name | Wire protocol |
+|---|---|
+| `openai-compatible` | OpenAI chat completions at `--base-url`. The only provider that takes `--base-url` and `--header`. |
+| `openai` | The Responses API for its listed models, chat completions for any other model. |
+| `anthropic` | The Anthropic Messages API. |
+| `chatgpt` | The Responses API, with the ChatGPT subscription login. |
+| `opencode-go` | Per model: chat completions, the Messages API or the Responses API. |
+| a `[providers.<name>]` table or `auth.json` entry | Its `kind`, resolved per model (below). |
+
+A built-in provider takes each model's protocol from the models.dev catalog, and a model the catalog does not carry uses the built-in list.
+A protocol name that is not also a provider (`openai-responses`, and the aliases `openai-completions` and `anthropic-messages`) is refused with a line naming the way to use it: declare `[providers.<name>]` with that `kind` and a `base_url`.
+Any other unknown provider is refused.
 Omit it to use `openai-compatible`.
 Choose the endpoint with `--base-url`.
 Omit `--base-url` to use the provider public endpoint.

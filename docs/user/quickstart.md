@@ -57,10 +57,10 @@ Store `$OPENAI_API_KEY` as the key value instead of the literal key.
 Radian resolves the reference on every run, so the secret stays out of the file.
 See `providers` for the full login, endpoint, and model rules.
 
-Every run names three things: `--provider`, `--model`, and `--base-url`.
-The provider picks the wire format: `openai-compatible` or `anthropic`.
+Every run names a provider and a model: `--provider` and `--model`.
+The provider is a name, such as `opencode-go`, `anthropic` or `openai-compatible`; the name decides the wire format (see `providers` for each name's protocol).
 The model is a bare name, never `provider/model`.
-The base URL is everything before the provider path.
+`--base-url` applies only to `openai-compatible`: everything before the provider path.
 Omit `--base-url` to use the provider public endpoint.
 
 A worked OpenAI-compatible session:
