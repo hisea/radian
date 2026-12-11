@@ -70,7 +70,7 @@ cargo build --workspace --locked --release
   -p "summarize Cargo.toml"
 ```
 
-`--provider anthropic` 改用 Messages API：base URL 默认是 `https://api.anthropic.com`，并且会发送 `--max-tokens`（默认 16384），因为这个 API 要求这个字段。`--thinking off|adaptive|enabled:<budget>` 控制 extended thinking（默认 `off`）。
+`--provider` 指定的是 provider，而不是线协议：名字（`anthropic`、`openai`、`chatgpt`、`opencode-go`、默认的 `openai-compatible`，或一个 `[providers.<name>]` 条目）按模型决定协议。`--provider anthropic` 使用 provider 自己的 endpoint 上的 Messages API。除 `openai-compatible` 外，其他 provider 都拒绝 `--base-url`；Messages API 路线会发送 `--max-tokens`（默认 16384），因为这个 API 要求这个字段。`--thinking` 取一个级别（`off`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max`；默认 `medium`），并按路线支持的范围收紧。见 [`user/providers.md`](user/providers.md) 和 [`user/cli.md`](user/cli.md)。
 
 恢复刚才保存的会话：`--resume` 取代 `--session-id`（两者冲突）：
 

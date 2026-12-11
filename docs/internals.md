@@ -96,10 +96,14 @@ when `RADIAN_HOME` is set). The same `~/.radian/` root also holds `config/`,
   -p "summarize Cargo.toml"
 ```
 
-`--provider anthropic` uses the Messages API instead: the base URL defaults to
-`https://api.anthropic.com`, and `--max-tokens`
-(default 16384) is sent because the API requires the field. `--thinking off|adaptive|enabled:<budget>`
-controls extended thinking (default `off`).
+`--provider` names a provider, never a wire protocol: the name (`anthropic`, `openai`,
+`chatgpt`, `opencode-go`, the default `openai-compatible`, or a `[providers.<name>]` entry)
+decides the protocol, per model. `--provider anthropic` uses the Messages API at the
+provider's own endpoint. `--base-url` is refused for every provider but `openai-compatible`,
+and `--max-tokens` (default 16384) is sent on a Messages API route because the API requires
+the field. `--thinking` takes a level (`off`, `minimal`, `low`, `medium`, `high`, `xhigh`,
+`max`; default `medium`), clamped to what the route supports. See
+[`user/providers.md`](user/providers.md) and [`user/cli.md`](user/cli.md).
 
 Resume that saved session — `--resume` replaces `--session-id` (the two conflict):
 
