@@ -7,15 +7,20 @@ through `radian-runtime` / `radian-session`.
 
 ## Providers
 
-`--provider` picks the wire protocol; the default is unchanged.
+`--provider` (and config `model.provider`) names a **provider**, never a wire protocol (ADR
+0026 D0/D10): a built-in id (`opencode-go`, `chatgpt`, `anthropic`, `openai`,
+`openai-compatible`, the default) or a `[providers.<name>]` name. The name decides the wire
+protocol, per model; the table of each name's protocol is in
+[`docs/user/providers.md`](../../docs/user/providers.md), and `radian exec --help` prints the
+same list (`radian_host::PROVIDER_FLAG_HELP`). A protocol name that is not a provider
+(`openai-responses`) is refused with the way to use it.
 
-- `openai-compatible` (default): `/chat/completions`. `--base-url` defaults to
-  `https://api.openai.com/v1`.
-- `anthropic`: the Messages API (`/v1/messages`). `--base-url` defaults to
-  `https://api.anthropic.com`. `--max-tokens` (default 16384) is sent because the Messages API
-  requires the field. `--thinking off|adaptive|enabled:<budget>` enables extended thinking
-  (default `off`; `adaptive` is the recommended mode on Claude 4.6+); `enabled:<budget>`
-  sends `{"type":"enabled","budget_tokens":N}`.
+- `--base-url` applies only to `openai-compatible` (default `https://api.openai.com/v1`); every
+  other provider's endpoint is its declaration.
+- `--max-tokens` (default 16384) is sent on a Messages API route, which requires the field.
+- `--thinking` takes a level (`off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`; default
+  `medium`), clamped to what the route supports; see
+  [`docs/user/cli.md`](../../docs/user/cli.md).
 
 The key comes only from the credential store (`~/.radian/credentials/auth.json`, written by
 `radian login`); see `radian docs providers`. It is never passed on the command line, never
