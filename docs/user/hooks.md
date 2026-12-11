@@ -509,9 +509,10 @@ one object with a `decision`:
 A decision is one layer's answer. Any layer's `deny` ends the chain; with no
 `deny`, one layer's `allow` allows the call; when no layer gives a decision,
 the ordinary path follows: the approval prompt on a turn from you, or a denial
-when nobody can be asked (a `Stop` continuation turn, a turn a job notice opens
+when nobody can be asked (a `Stop` hook's continuation turn, a turn a job notice opens
 as a session's very first turn, or `radian exec` without a terminal). A job
-notice or another notice radian writes itself never changes who is asked: a turn
+notice, the built-in stop validator's own continuation, or another notice radian
+writes itself never changes who is asked: a turn
 it joins or opens asks whoever the previous turn asked (see
 [`permissions`](permissions.md#who-is-asked)). `allow` here answers a question the rules
 already asked. It does not lift a `deny` rule, and does not skip the sandbox.
